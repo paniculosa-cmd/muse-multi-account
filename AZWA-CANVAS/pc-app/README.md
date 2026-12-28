@@ -1,72 +1,83 @@
 # AZWA CANVAS PC Desktop
 
-Windows portable desktop workspace derived from Ruang Muse under GPL-3.0.
+Local-first Windows portable workspace derived from Ruang Muse v1.3.1 under GPL-3.0.
 
-## v0.6: quota dashboard refresh
+## v0.7.0: AI Team Command Center
 
-Dashboard redesigned into per-account cards modeled on the supplied reference image:
-- Account name, workspace-open state, and in-session active timer.
-- Muse weekly allowance with percentage used and personal reset date when visible.
-- Additional tokens remaining, percent used, and no-expiration label when Muse displays it.
-- Per-account manual refresh button and global Refresh all.
-- Automatic refresh enabled by default every five minutes; can be disabled on Dashboard.
-- The auto-check uses a hidden BrowserWindow sharing the same account's persistent session partition, opens Muse Settings > General > Usage through visible UI controls, reads the displayed quota labels, then closes. This does not navigate or interrupt the user's active chat WebContentsView.
-- No private or undocumented quota API is called; no cookies, passwords, or auth tokens are read or copied.
-- Latest successful quota summary is cached locally. Last retrieved time is shown on each card.
-- If the Muse UI layout changes or account is not authenticated, the card shows the last known data or a not-available state; it never fabricates zeros or estimates.
+The previous Chat Gabungan list has been replaced by Ruang Komando.
 
-## Important behavior
+### Default roles
 
-The automatic checker reads information visible on Muse's own Settings > General > Usage page. It is not a guarantee that every UI revision can be read: the Menu and Settings labels must remain detectable. If automatic checking fails, the card shows the reason and the app keeps the last successful reading. The chat window is not moved away from the conversation.
+1. Bos — final quality control and final revision.
+2. Wakil Bos — quality control.
+3. Manager — organizes and consolidates team work.
+4. SPV — supervises execution and final handoff.
+5. Team Leader — creates direction and task breakdown.
+6. Copywriter — researches material and writes copy/scripts.
+7. Desainer Grafis — reviews copy and prepares visual concepts.
+8. Video Editor 1 — video generation/editing plan.
+9. Video Editor 2 — alternate editing and continuity review.
+10. Video Editor 3 — final video review.
 
-The weekly allowance and Additional tokens are separate Muse usage categories. The weekly allowance has a reset time; additional tokens are account-bound and, under Meta's current help documentation, purchased/promotional additional tokens do not expire and cannot be transferred between accounts. Check the account's own Usage screen for its current values.
+Roles are editable in Accounts. Account display names stay separate.
 
-## v0.5: immersive workspace and Chat Gabungan
+### Explicit participant selection
 
-- Full workspace mode hides the duplicated AZWA header, account title, tabs, and footer so the embedded Muse view uses nearly all available vertical space. The account sidebar stays visible for one-click switching.
-- Chat Gabungan provides one inbox containing the Main Chat and recognizable chat/side-chat links from each opened Muse account, tagged with its source account.
-- Selecting an inbox item switches to the correct account's existing session and opens that Muse conversation inside AZWA.
-- The inbox reads conversation labels and same-origin navigation links only. It does not copy message contents or merge histories into a transcript.
+- The planner detects explicit account numbers, configured account names, or role names in the user's brief.
+- Only explicitly matched accounts are selected. Unmentioned accounts are left out of the job.
+- Each selected participant can be unchecked before planning is approved.
+- A deterministic dependency order is used: Team Leader -> Copywriter -> Graphic Designer -> Video Editors -> SPV -> Manager -> Wakil Bos -> Bos. This only reorders agents that the user explicitly selected.
+- Each participant receives a tailored instruction plus the original brief.
+- Results from completed earlier agents are passed to the next selected agent as handoff context.
+- Preview verifies that each selected Muse account has a usable session, a recognized conversation, a clear composer, no unsent draft/attachments, and no unresolved approval prompt.
+- Starting work requires explicit approval in the UI. No messages are sent during plan generation or preview.
+- Tasks run sequentially. If sending or response verification is uncertain, the job stops and does not automatically resend or continue to the next agent.
+- A Stop control prevents later stages from starting.
+- Agent responses are displayed in one local team timeline. Responses are kept in renderer memory for the current app session and are not written to the AZWA activity log.
 
-## v0.4 account navigation
+### Muse session and sending bridge
 
-- Sidebar lists configured accounts only; it no longer displays ten empty slots.
-- First run uses two account labels: Panic and Kero.
-- Add further profiles up to ten from the sidebar or Accounts page.
-- Each profile uses a stable, distinct persistent Electron session partition.
-- Existing first and second profile partitions from the prior desktop preview are preserved.
-- Dashboard shows elapsed workspace duration since the account was first opened during the current app run.
+The PC app bundles the upstream Ruang Muse v1.3.1 `muse.js` bridge with its origin guard and randomized slot/probe/proof/nonce handshake. The Electron main process uses that bridge only on top-level `https://muse.ai` / `https://www.muse.ai` pages. It checks the active account/thread/composer and refuses to send if a draft, attachment, ambiguous composer, or pending approval is detected. The send flow verifies that the user message appears before waiting for a response.
 
-## App updates without Muse re-login
+This is still an initial desktop port and must be validated against current Muse UI behavior on the user's PC before relying on it for real work. A Muse UI change can cause a safe failure. An uncertain send is not retried automatically.
 
-The Windows portable EXE can be replaced without deleting the user-data/session-data folder. Persistent account sessions live in Electron's app data directory, not inside the EXE. Keep the appId, productName, app data folder, account IDs, and session partition names unchanged. Muse can still expire a session or require reauthentication for its own security reasons.
+## v0.6.0: quota dashboard
 
-## Privacy and security
+- Per-account quota cards show weekly usage, reset date, Additional tokens, and last retrieved time.
+- Manual and 5-minute automatic checks are available.
+- The hidden checker uses each account's existing persistent session and reads the visible Settings > General > Usage screen; no private API or cookies are accessed.
 
-- Muse opens inside AZWA through Electron WebContentsView.
-- AZWA does not ask for Muse passwords and does not copy cookies or authentication tokens into settings.
-- The quota checker uses a hidden window with the same local account session; it performs UI navigation to Settings/Usage and reads displayed quota text only.
-- Checker windows have Node integration disabled, context isolation and sandbox enabled, and optional browser permissions denied.
-- Local renderer uses context isolation and sandboxing; embedded Muse pages do not receive the AZWA preload bridge.
-- No AZWA cloud backend receives private account data.
-- Run the portable executable only if permitted by workplace IT policy.
+## v0.5: immersive workspace
+
+- Muse fills the content area while the account sidebar remains visible for switching.
+
+## Account sessions and app updates
+
+Each account uses an isolated Electron persistent session partition. Updating the portable EXE without deleting app data should preserve the sessions, provided the application identity, app data directory, account IDs, and partition names remain unchanged. Muse can still expire sessions or request reauthentication.
+
+## Privacy and safety
+
+- AZWA does not ask for Muse passwords in its own forms.
+- Account sessions remain separate.
+- The AI Team bridge runs only on Muse's own origin and uses the reviewed upstream bridge protocol.
+- No AZWA cloud backend receives prompts or responses.
+- Job content and responses are not written to persistent activity logs by default.
+- Do not run the app if workplace IT policy prohibits portable applications.
 
 ## Validation checklist
 
-1. Build v0.6.0 and open it.
-2. Open Panic and Kero once and confirm each account has its correct Muse session.
-3. Use Refresh on Panic and Kero cards; verify weekly percentage, reset date, additional token balance, and retrieved time against the visible Muse Usage screen.
-4. Leave AZWA open for at least five minutes and verify Auto refresh updates the card when possible without changing the active chat page.
-5. Switch accounts and verify session separation.
-6. Replace only the EXE during a later update and verify sessions remain available.
+1. Add/configure accounts and set roles in Accounts.
+2. Open each selected account once and sign in directly in Muse if needed.
+3. Type a brief that names only the intended accounts.
+4. Verify the participant list and dependency order; remove any unwanted participant.
+5. Click Periksa akun & tujuan and confirm each selected account's destination.
+6. Explicitly approve and start the job.
+7. Confirm each selected account sends one task, returns one response, and passes its output to the next selected role.
+8. Verify accounts not selected remain idle.
+9. Test stop, uncertain-send, and login-required handling.
 
-Proxy status, execution method, job counts, Media Downloader, Broadcast, Approval, Skill transfer, and backup are not enabled in this PC build. They will be added only when there is a real data source and a tested implementation.
+Token/proxy/job metrics, Media Downloader, Broadcast UI, Skill transfer, and backup are separate features and are not part of the current AI Team release.
 
 ## License and upstream
 
-Upstream source: https://github.com/yonschpnks/ruang-muse, release v1.3.1. Preserve upstream copyright and GPL-3.0 notices. Third-party components retain their respective licenses.
-
-
-## AI Team Command Center (next milestone)
-
-The old Chat Gabungan inbox is not the desired end state. See [AI Team specification](../AI-TEAM-ORCHESTRATION.md): the user is the director, mentions only the Muse account numbers/roles that should work, reviews a task/dependency preview, confirms dispatch, and receives role-labelled outputs in one local AZWA team conversation. Unmentioned accounts must remain idle. The example workflow uses Account 05 Team Leader -> Account 06 Copywriter -> Account 07 Graphic Designer; other accounts do not run unless the user asks. The command center is not a plain inbox and not a broadcast to all accounts.
+Upstream source: https://github.com/yonschpnks/ruang-muse, release v1.3.1. Preserve the GPL-3.0 license and upstream attribution. Third-party components retain their respective licenses.
