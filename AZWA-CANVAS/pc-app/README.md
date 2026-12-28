@@ -2,13 +2,31 @@
 
 Windows portable desktop workspace derived from Ruang Muse under GPL-3.0.
 
+## v0.6: quota dashboard refresh
+
+Dashboard redesigned into per-account cards modeled on the supplied reference image:
+- Account name, workspace-open state, and in-session active timer.
+- Muse weekly allowance with percentage used and personal reset date when visible.
+- Additional tokens remaining, percent used, and no-expiration label when Muse displays it.
+- Per-account manual refresh button and global Refresh all.
+- Automatic refresh enabled by default every five minutes; can be disabled on Dashboard.
+- The auto-check uses a hidden BrowserWindow sharing the same account's persistent session partition, opens Muse Settings > General > Usage through visible UI controls, reads the displayed quota labels, then closes. This does not navigate or interrupt the user's active chat WebContentsView.
+- No private or undocumented quota API is called; no cookies, passwords, or auth tokens are read or copied.
+- Latest successful quota summary is cached locally. Last retrieved time is shown on each card.
+- If the Muse UI layout changes or account is not authenticated, the card shows the last known data or a not-available state; it never fabricates zeros or estimates.
+
+## Important behavior
+
+The automatic checker is designed to read only information visible on Muse's own Settings > General > Usage page. It is not a guarantee that every UI revision can be read: the Menu and Settings labels must remain detectable. If automatic checking fails, open that account's Muse interface and verify Settings > General > Usage is accessible, then use its per-account Refresh button. The chat window is not moved away from the conversation.
+
+The weekly allowance and Additional tokens are separate Muse usage categories. The weekly allowance has a reset time; additional tokens are account-bound and, under Meta's current help documentation, purchased/promotional additional tokens do not expire and cannot be transferred between accounts. Check the account's own Usage screen for its current values.
+
 ## v0.5: immersive workspace and Chat Gabungan
 
 - Full workspace mode hides the duplicated AZWA header, account title, tabs, and footer so the embedded Muse view uses nearly all available vertical space. The account sidebar stays visible for one-click switching.
 - Chat Gabungan provides one inbox containing the Main Chat and recognizable chat/side-chat links from each opened Muse account, tagged with its source account.
 - Selecting an inbox item switches to the correct account's existing session and opens that Muse conversation inside AZWA.
-- The inbox reads conversation labels and same-origin navigation links only. It does not copy message contents or merge the separate Muse account histories into one stored transcript.
-- Account sessions remain isolated by persistent Electron partitions.
+- The inbox reads conversation labels and same-origin navigation links only. It does not copy message contents or merge histories into a transcript.
 
 ## v0.4 account navigation
 
@@ -18,35 +36,31 @@ Windows portable desktop workspace derived from Ruang Muse under GPL-3.0.
 - Each profile uses a stable, distinct persistent Electron session partition.
 - Existing first and second profile partitions from the prior desktop preview are preserved.
 - Dashboard shows elapsed workspace duration since the account was first opened during the current app run.
-- Token usage remains unavailable unless the Muse Settings > General > Usage page presents readable values. Last successful usage reading is cached locally.
 
-## App updates without signing in to Muse again
+## App updates without Muse re-login
 
-The PC build is distributed as a Windows portable EXE. Close AZWA, replace only the EXE, and reopen it. Persistent Muse sessions live in Electron's separate app data/session partitions, not inside the EXE.
-
-To preserve sessions, keep the appId, productName, app data directory, account IDs, and partition names stable. Do not clear the AZWA app data folder. Muse can still expire a session or require reauthentication for its own security reasons.
-
-Portable EXE updates are manual. A standard Electron auto-updater requires a supported installer/update channel; this project keeps the portable target to avoid requiring installation on the office PC.
+The Windows portable EXE can be replaced without deleting the user-data/session-data folder. Persistent account sessions live in Electron's app data directory, not inside the EXE. Keep the appId, productName, app data folder, account IDs, and session partition names unchanged. Muse can still expire a session or require reauthentication for its own security reasons.
 
 ## Privacy and security
 
 - Muse opens inside AZWA through Electron WebContentsView.
 - AZWA does not ask for Muse passwords and does not copy cookies or authentication tokens into settings.
-- Chat Gabungan reads only same-origin chat labels and links from the visible Muse interface; message bodies are not stored by AZWA.
-- Local renderer uses context isolation and sandboxing. Embedded Muse pages do not receive the AZWA preload bridge.
+- The quota checker uses a hidden window with the same local account session; it performs UI navigation to Settings/Usage and reads displayed quota text only.
+- Checker windows have Node integration disabled, context isolation and sandbox enabled, and optional browser permissions denied.
+- Local renderer uses context isolation and sandboxing; embedded Muse pages do not receive the AZWA preload bridge.
 - No AZWA cloud backend receives private account data.
 - Run the portable executable only if permitted by workplace IT policy.
 
 ## Validation checklist
 
-1. Open Panic and Kero; sign in directly on the Muse page in each partition.
-2. Switch accounts repeatedly and verify the sessions remain separate.
-3. Click Layar Penuh and verify the Muse view fills the workspace while the sidebar remains available.
-4. Open Chat Gabungan, refresh the list, and check each chat is labelled with the correct account.
-5. Open a chat row and verify it opens in the corresponding account workspace.
-6. Replace only the portable EXE with a later build and verify sessions remain available.
+1. Build v0.6.0 and open it.
+2. Open Panic and Kero once and confirm each account has its correct Muse session.
+3. Use Refresh on Panic and Kero cards; verify weekly percentage, reset date, additional token balance, and retrieved time against the visible Muse Usage screen.
+4. Leave AZWA open for at least five minutes and verify Auto refresh updates the card when possible without changing the active chat page.
+5. Switch accounts and verify session separation.
+6. Replace only the EXE during a later update and verify sessions remain available.
 
-Token integration, verified login detection independent of Usage, Media Downloader, Broadcast, Approval, Skill transfer, and backup remain limited or pending further testing.
+Proxy status, execution method, job counts, Media Downloader, Broadcast, Approval, Skill transfer, and backup are not enabled in this PC build. They will be added only when there is a real data source and a tested implementation.
 
 ## License and upstream
 
