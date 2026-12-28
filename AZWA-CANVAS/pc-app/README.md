@@ -17,7 +17,7 @@ Dashboard redesigned into per-account cards modeled on the supplied reference im
 
 ## Important behavior
 
-The automatic checker is designed to read only information visible on Muse's own Settings > General > Usage page. It is not a guarantee that every UI revision can be read: the Menu and Settings labels must remain detectable. If automatic checking fails, open that account's Muse interface and verify Settings > General > Usage is accessible, then use its per-account Refresh button. The chat window is not moved away from the conversation.
+The automatic checker reads information visible on Muse's own Settings > General > Usage page. It is not a guarantee that every UI revision can be read: the Menu and Settings labels must remain detectable. If automatic checking fails, the card shows the reason and the app keeps the last successful reading. The chat window is not moved away from the conversation.
 
 The weekly allowance and Additional tokens are separate Muse usage categories. The weekly allowance has a reset time; additional tokens are account-bound and, under Meta's current help documentation, purchased/promotional additional tokens do not expire and cannot be transferred between accounts. Check the account's own Usage screen for its current values.
 
