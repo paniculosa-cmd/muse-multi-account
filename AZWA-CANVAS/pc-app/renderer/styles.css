@@ -122,7 +122,7 @@ body.workspace-full .sidebar{gap:15px}
 .command-label b{display:block;font-size:14px}
 .command-label small{display:block;color:var(--muted);font-size:10px}
 .command-icon{width:38px;height:38px;border-radius:12px;background:var(--panel2);color:var(--accent);display:grid;place-items:center;font-size:21px}
-.command-composer textarea{width:100%;resize:vertical;min-height:125px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);padding:14px;font:13px/1.65 inherit;outline:none}
+.command-composer textarea{width:100%;resize:vertical;min-height:125px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);padding:14px;font:inherit;font-size:13px;line-height:1.65;outline:none}
 .command-composer textarea:focus{border-color:var(--accent)}
 .composer-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0 13px}
 .composer-foot span{color:var(--muted);font-size:10px}
