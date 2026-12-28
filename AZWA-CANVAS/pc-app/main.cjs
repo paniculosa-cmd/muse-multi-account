@@ -19,6 +19,7 @@ function defaults() {
   return {
     owner: 'Admin',
     theme: 'dark',
+    autoTokenRefresh: true,
     accounts: [
       { id: 'account-01', name: 'Panic' },
       { id: 'account-02', name: 'Kero' }
@@ -49,6 +50,7 @@ function clean(value) {
   return {
     owner: typeof value?.owner === 'string' ? (value.owner.trim().slice(0, 40) || 'Admin') : 'Admin',
     theme: value?.theme === 'light' ? 'light' : 'dark',
+    autoTokenRefresh: value?.autoTokenRefresh !== false,
     accounts: accounts.length ? accounts : base.accounts
   };
 }
