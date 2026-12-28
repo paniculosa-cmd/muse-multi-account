@@ -267,10 +267,11 @@ function findTeamMentions(brief) {
 }
 function buildTeamPlanData(brief) {
   const mentions = findTeamMentions(brief);
-  const requestedOrdinals = [...text.matchAll(/\\bakun\\s*(?:ke\\s*[- ]?\\s*)?(10|[1-9])\\b/g)].map(match => Number(match[1]));
+  const normalizedBrief = normalizeText(brief);
+  const requestedOrdinals = [...normalizedBrief.matchAll(/\bakun\s*(?:ke\s*[- ]?\s*)?(10|[1-9])\b/g)].map(match => Number(match[1]));
   const requestedRoles = TEAM_ROLE_DEFAULTS
     .map((role, index) => ({ role, index }))
-    .filter(item => text.includes(normalizeText(item.role)))
+    .filter(item => normalizedBrief.includes(normalizeText(item.role)))
     .map(item => item.index + 1);
   const missingOrdinals = [...new Set([...requestedOrdinals, ...requestedRoles])]
     .filter(ordinal => ordinal > state.accounts.length && ordinal <= 10)
