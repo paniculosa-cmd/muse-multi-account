@@ -65,3 +65,8 @@ Proxy status, execution method, job counts, Media Downloader, Broadcast, Approva
 ## License and upstream
 
 Upstream source: https://github.com/yonschpnks/ruang-muse, release v1.3.1. Preserve upstream copyright and GPL-3.0 notices. Third-party components retain their respective licenses.
+
+
+## AI Team Command Center (next milestone)
+
+The old Chat Gabungan inbox is not the desired end state. See [AI Team specification](../AI-TEAM-ORCHESTRATION.md): the user is the director, mentions only the Muse account numbers/roles that should work, reviews a task/dependency preview, confirms dispatch, and receives role-labelled outputs in one local AZWA team conversation. Unmentioned accounts must remain idle. The example workflow uses Account 05 Team Leader -> Account 06 Copywriter -> Account 07 Graphic Designer; other accounts do not run unless the user asks. The command center is not a plain inbox and not a broadcast to all accounts.
