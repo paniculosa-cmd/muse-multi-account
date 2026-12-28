@@ -335,6 +335,10 @@ function renderTeamPlan() {
 function addTeamTimeline(kind, data = {}) {
   const host = $('teamTimeline');
   if (!host) return;
+  if (kind === 'agent-progress') {
+    $('teamRunStatus').textContent = data.teamRole + ' sedang menunggu jawaban Muse…';
+    return;
+  }
   const labels = {
     'job-started': 'Pekerjaan dimulai',
     'agent-working': 'Sedang mengerjakan tugas',
@@ -384,6 +388,9 @@ function buildTeamPlan() {
   teamPlan = { brief, agents: plan.agents };
   teamSelected = new Set(plan.agents.map(agent => agent.accountId));
   teamPreview = null;
+  teamJobId = null;
+  teamTimeline = [];
+  $('teamRun').classList.add('hidden');
   $('teamPlan').classList.remove('hidden');
   $('teamDestinations').innerHTML = '<p class="muted-small">Klik “Periksa akun & tujuan” untuk memastikan setiap akun siap dan percakapan benar.</p>';
   renderTeamPlan();
@@ -600,11 +607,14 @@ $('teamStop').onclick = async () => {
   $('teamStop').disabled = true;
 };
 window.azwa.onTeamEvent(event => {
+  if (!teamJobId && event.kind === 'job-started') teamJobId = event.jobId;
   if (event.jobId !== teamJobId) return;
   addTeamTimeline(event.kind, event);
   if (['job-completed','job-failed','job-stopped'].includes(event.kind)) {
-    $('teamStart').disabled = false;
+    // Do not rerun the same plan automatically: some earlier agents may already have sent work.
+    $('teamStart').disabled = true;
     $('teamStop').disabled = true;
+    $('teamPlanStatus').textContent = 'Job selesai atau berhenti. Buat rencana baru setelah memeriksa hasil sebelumnya.';
   }
 });
 async function refreshTokenData(accountId = null, silent = false) {
