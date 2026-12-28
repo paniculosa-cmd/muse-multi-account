@@ -17,8 +17,8 @@ function defaults() {
     owner: 'Admin',
     theme: 'dark',
     accounts: [
-      { id: 'panic', name: 'Panic' },
-      { id: 'kero', name: 'Kero' }
+      { id: 'account-01', name: 'Panic' },
+      { id: 'account-02', name: 'Kero' }
     ]
   };
 }
@@ -95,7 +95,12 @@ function httpsOnly(raw) {
 }
 function createView(id) {
   if (views.has(id)) return views.get(id);
-  const partition = 'persist:azwa-canvas-' + id;
+  // Keep v0.3's first two profile partitions so an upgrade does not silently
+  // discard existing Panic/Kero browser sessions. Newly added profiles get unique partitions.
+  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  const partition = legacySlot
+    ? 'persist:azwa-muse-account-' + legacySlot[1]
+    : 'persist:azwa-canvas-' + id;
   const accountSession = session.fromPartition(partition);
   accountSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   accountSession.setPermissionCheckHandler(() => false);
@@ -200,7 +205,11 @@ ipcMain.handle('muse:open-account', (event, id) => {
   activeId = id;
   if (!openedAt.has(id)) openedAt.set(id, Date.now());
   status(id, 'opened', 'Workspace aktif di dalam AZWA CANVAS. Login belum diverifikasi.');
-  return { id, partition: 'azwa-canvas-' + id };
+  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  const partition = legacySlot
+    ? 'azwa-muse-account-' + legacySlot[1]
+    : 'azwa-canvas-' + id;
+  return { id, partition };
 });
 ipcMain.handle('muse:hide', event => {
   if (!win || event.sender !== win.webContents) return false;
