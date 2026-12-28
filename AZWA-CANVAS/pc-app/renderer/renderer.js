@@ -53,7 +53,7 @@ function renderSidebar() {
   $('sidebarCount').textContent = state.accounts.length + '/10';
   $('sidebarAccounts').innerHTML = state.accounts.map((item, index) => {
     const stat = statsFor(item.id);
-    const status = stat.token?.available ? 'Login terkonfirmasi' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka');
+    const status = stat.token?.available ? 'Usage dibaca' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka');
     return '<button class="account-nav-item ' + (page === 'account' && accountId === item.id ? 'active' : '') +
       '" data-switch="' + esc(item.id) + '"><span class="mini-avatar">' +
       String(index + 1).padStart(2, '0') + '</span><span class="account-nav-label"><b>' +
@@ -82,11 +82,11 @@ function renderUsage() {
   const opened = sessionStats.accounts.filter(item => item.opened).length;
   $('accountTotal').textContent = state.accounts.length + ' / 10';
   $('openCount').textContent = opened + ' / ' + state.accounts.length;
-  $('totalTokens').textContent = '—';
+  $('totalTokens').textContent = 'Per akun';
   const verified = sessionStats.accounts.filter(item => item.token?.available === true).length;
   $('verifiedCount').textContent = verified + ' / ' + state.accounts.length;
   $('tokenSource').textContent = verified
-    ? 'Data Usage Muse berhasil dibaca'
+    ? verified + ' akun punya data Usage tersimpan'
     : 'Buka Settings > General > Usage di setiap akun';
   $('usageRows').innerHTML = state.accounts.map(item => {
     const stat = statsFor(item.id);
@@ -94,11 +94,15 @@ function renderUsage() {
     const available = token?.available === true;
     const used = Number.isFinite(token?.usedPercent) ? token.usedPercent : null;
     const barWidth = used === null ? 0 : Math.min(100, Math.max(0, used));
+    const checkedAt = available && token.checkedAt
+      ? new Date(token.checkedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const reset = available && token.resetText ? ' · Reset: ' + token.resetText : '';
     const tokenLabel = available
-      ? 'Sisa: ' + (token.remainingText || '—') + ' · Terpakai: ' + (used === null ? '—' : used + '%')
+      ? 'Sisa: ' + (token.remainingText || '—') + ' · Terpakai: ' + (used === null ? '—' : used + '%') + reset + (checkedAt ? ' · dicek ' + checkedAt : '')
       : 'Token: — · buka Settings > General > Usage';
     return '<div class="usage-row"><div class="usage-account"><b>' + esc(item.name) +
-      '</b><small>' + (available ? 'Login terkonfirmasi melalui Usage' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka')) +
+      '</b><small>' + (available ? 'Login terakhir terkonfirmasi · Usage dibaca' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka')) +
       '</small></div><div class="usage-meter"><div class="usage-track"><div class="usage-fill" style="width:' + barWidth + '%"></div></div>' +
       '<small>' + esc(tokenLabel) + '</small></div><div class="usage-time">' +
       '<b>' + durationText(stat.openedAt) + '</b><small>durasi workspace</small></div></div>';
