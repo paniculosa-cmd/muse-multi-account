@@ -203,10 +203,12 @@ ipcMain.handle('muse:refresh-token-data', async event => {
   const usageScript = `(() => {
     const bodyText = document.body ? document.body.innerText : '';
     const text = bodyText.replace(/\\s+/g, ' ').trim();
+    const settingsPage = /settings/i.test(location.pathname) ||
+      (/settings/i.test(text) && /usage/i.test(text));
     const remainingMatch = text.match(/([0-9][0-9,]*(?:\\.[0-9]+)?\\s*(?:[KMBT]|million|billion|trillion)?)\\s+tokens?\\s+(?:left|remaining)\\b/i);
     const usedMatch = text.match(/([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%\\s*used\\b/i);
     const resetMatch = text.match(/weekly limit resets on\\s+([^.;]{2,60})/i);
-    if (!remainingMatch && !usedMatch) {
+    if (!settingsPage || (!remainingMatch && !usedMatch)) {
       return { available: false, reason: 'Buka Muse > Menu > Settings > General > Usage, lalu tekan Refresh token.' };
     }
     return {
