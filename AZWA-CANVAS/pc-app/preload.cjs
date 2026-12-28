@@ -1,9 +1,11 @@
 'use strict';
 const { contextBridge, ipcRenderer } = require('electron');
+
 contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: value => ipcRenderer.invoke('settings:save', value),
-  openAccount: index => ipcRenderer.invoke('muse:open-account', index),
+  getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
+  openAccount: id => ipcRenderer.invoke('muse:open-account', id),
   hideMuse: () => ipcRenderer.invoke('muse:hide'),
   setViewBounds: rect => ipcRenderer.send('muse:set-bounds', rect),
   back: () => ipcRenderer.invoke('muse:back'),
