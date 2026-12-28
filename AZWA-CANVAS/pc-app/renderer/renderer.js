@@ -216,7 +216,7 @@ async function refreshSessionStats() {
     renderSidebar();
     renderCards();
     renderUsage();
-    renderRows();
+    if (page === 'accounts') renderRows();
     if (page === 'monitor') renderMonitor();
   } catch (error) {
     console.error('Tidak dapat membaca status workspace:', error);
