@@ -11,6 +11,7 @@ let bounds = { x: 250, y: 160, width: 900, height: 600 };
 const views = new Map();
 const openedAt = new Map();
 const statusById = new Map();
+const tokenUsageById = new Map();
 
 function defaults() {
   return {
@@ -84,7 +85,8 @@ function getSessionStats() {
         active: activeId === id,
         openedAt: openedAt.get(id) || null,
         state: statusById.get(id)?.state || (views.has(id) ? 'opened' : 'not-opened'),
-        detail: statusById.get(id)?.detail || ''
+        detail: statusById.get(id)?.detail || '',
+        token: tokenUsageById.get(id) || null
       };
     })
   };
@@ -195,6 +197,47 @@ function createWindow() {
 ipcMain.handle('settings:get', () => readSettings());
 ipcMain.handle('settings:save', (_event, value) => saveSettings(value));
 ipcMain.handle('muse:session-stats', () => getSessionStats());
+
+ipcMain.handle('muse:refresh-token-data', async event => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  const usageScript = `(() => {
+    const bodyText = document.body ? document.body.innerText : '';
+    const text = bodyText.replace(/\\s+/g, ' ').trim();
+    const remainingMatch = text.match(/([0-9][0-9,]*(?:\\.[0-9]+)?\\s*(?:[KMBT]|million|billion|trillion)?)\\s+tokens?\\s+(?:left|remaining)\\b/i);
+    const usedMatch = text.match(/([0-9]{1,3}(?:\\.[0-9]+)?)\\s*%\\s*used\\b/i);
+    const resetMatch = text.match(/weekly limit resets on\\s+([^.;]{2,60})/i);
+    if (!remainingMatch && !usedMatch) {
+      return { available: false, reason: 'Buka Muse > Menu > Settings > General > Usage, lalu tekan Refresh token.' };
+    }
+    return {
+      available: true,
+      remainingText: remainingMatch ? remainingMatch[1].trim() + ' tokens' : null,
+      usedPercent: usedMatch ? Math.min(100, Math.max(0, Number(usedMatch[1]))) : null,
+      resetText: resetMatch ? resetMatch[1].trim() : null,
+      source: 'Muse Settings > General > Usage',
+      checkedAt: Date.now()
+    };
+  })()`;
+  for (const [id, view] of views.entries()) {
+    try {
+      const url = new URL(view.webContents.getURL());
+      if (!['https://muse.ai', 'https://www.muse.ai'].includes(url.origin)) continue;
+      const result = await view.webContents.executeJavaScript(usageScript, true);
+      if (result && result.available === true) tokenUsageById.set(id, result);
+      else if (!tokenUsageById.has(id)) tokenUsageById.set(id, {
+        available: false,
+        reason: result?.reason || 'Data Usage belum terlihat pada halaman ini.'
+      });
+    } catch (error) {
+      if (!tokenUsageById.has(id)) tokenUsageById.set(id, {
+        available: false,
+        reason: 'Tidak dapat membaca halaman Usage.'
+      });
+    }
+  }
+  return getSessionStats();
+});
+
 ipcMain.handle('muse:open-account', (event, id) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   if (typeof id !== 'string' || !currentAccountIds().has(id)) throw new Error('Akun tidak terdaftar.');
