@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: value => ipcRenderer.invoke('settings:save', value),
   getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
+  refreshTokenData: () => ipcRenderer.invoke('muse:refresh-token-data'),
   openAccount: id => ipcRenderer.invoke('muse:open-account', id),
   hideMuse: () => ipcRenderer.invoke('muse:hide'),
   setViewBounds: rect => ipcRenderer.send('muse:set-bounds', rect),
