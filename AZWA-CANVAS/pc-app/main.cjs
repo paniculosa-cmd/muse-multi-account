@@ -260,6 +260,11 @@ async function getTeamView(id) {
 }
 async function inspectTeamAccount(id, runId) {
   const view = await getTeamView(id);
+  const loginRequired = await view.webContents.executeJavaScript(
+    "!!document.querySelector('input[type=password],input[autocomplete=one-time-code]')",
+    true
+  );
+  if (loginRequired) throw new Error('Akun Muse belum login. Buka akun dari sidebar dan login langsung di Muse terlebih dahulu.');
   const review = runId + '-' + id + '-' + crypto.randomBytes(6).toString('hex');
   for (let attempt = 0; attempt < 25; attempt++) {
     const result = await callTeamMuse(id, view, { op: 'inspect', idle: true, review });
@@ -396,7 +401,8 @@ async function runTeamJob(job) {
     }
     teamEvent(job.id, { kind: 'job-completed', completed: completed.length });
   } catch (error) {
-    teamEvent(job.id, { kind: 'job-failed', message: String(error.message || error), completed: completed.length });
+    if (job.stopRequested) teamEvent(job.id, { kind: 'job-stopped', completed: completed.length });
+    else teamEvent(job.id, { kind: 'job-failed', message: String(error.message || error), completed: completed.length });
   } finally {
     teamJobs.delete(job.id);
     teamJobRunning = false;
@@ -447,6 +453,9 @@ function createView(id) {
     : { action: 'deny' });
   contents.on('will-navigate', (event, url) => {
     if (!httpsOnly(url)) event.preventDefault();
+  });
+  contents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) teamBridgeState(id).installedForUrl = '';
   });
   contents.on('did-start-loading', () => status(id, 'loading', 'Memuat Muse…'));
   contents.on('did-finish-load', () => status(id, 'loaded', 'Halaman Muse selesai dimuat. Login belum diverifikasi.'));
