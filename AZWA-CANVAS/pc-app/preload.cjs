@@ -14,8 +14,6 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
     ipcRenderer.on('ai-team:event', listener);
     return () => ipcRenderer.removeListener('ai-team:event', listener);
   },
-  getUnifiedChats: () => ipcRenderer.invoke('muse:unified-chats'),
-  openChat: (accountId, url) => ipcRenderer.invoke('muse:open-chat', { accountId, url }),
   refreshTokenData: accountId => ipcRenderer.invoke('muse:refresh-token-data', accountId || null),
   openAccount: id => ipcRenderer.invoke('muse:open-account', id),
   hideMuse: () => ipcRenderer.invoke('muse:hide'),
