@@ -2,9 +2,18 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
 const MAX_ACCOUNTS = 10;
 const MUSE_URL = 'https://muse.ai/';
+const TEAM_ROLES = [
+  'Bos', 'Wakil Bos', 'Manager', 'SPV', 'Team Leader',
+  'Copywriter', 'Desainer Grafis', 'Video Editor 1', 'Video Editor 2', 'Video Editor 3'
+];
+const teamBridgeStates = new Map();
+const teamJobs = new Map();
+let teamBridgeScript = null;
+let teamJobRunning = false;
 let win = null;
 let activeId = null;
 let bounds = { x: 250, y: 160, width: 900, height: 600 };
@@ -21,8 +30,8 @@ function defaults() {
     theme: 'dark',
     autoTokenRefresh: true,
     accounts: [
-      { id: 'account-01', name: 'Panic' },
-      { id: 'account-02', name: 'Kero' }
+      { id: 'account-01', name: 'Panic', teamRole: TEAM_ROLES[0] },
+      { id: 'account-02', name: 'Kero', teamRole: TEAM_ROLES[1] }
     ]
   };
 }
@@ -45,7 +54,10 @@ function clean(value) {
     // Migrate the old ten empty placeholder slots to a short configured list.
     if (!name || /^account\s+\d+$/i.test(name)) continue;
     unique.add(id);
-    accounts.push({ id, name });
+    const teamRole = typeof item.teamRole === 'string' && item.teamRole.trim()
+      ? item.teamRole.trim().slice(0, 40)
+      : (TEAM_ROLES[accounts.length] || 'Anggota Tim');
+    accounts.push({ id, name, teamRole });
   }
   return {
     owner: typeof value?.owner === 'string' ? (value.owner.trim().slice(0, 40) || 'Admin') : 'Admin',
@@ -149,6 +161,248 @@ function partitionForAccount(id) {
     : 'persist:azwa-canvas-' + id;
 }
 
+function teamBridgeState(id) {
+  if (!teamBridgeStates.has(id)) {
+    teamBridgeStates.set(id, {
+      slot: '__rm_' + crypto.randomBytes(16).toString('hex'),
+      probe: crypto.randomBytes(16).toString('hex'),
+      proof: crypto.randomBytes(16).toString('hex'),
+      nonce: crypto.randomBytes(32).toString('hex'),
+      installedForUrl: '',
+      compromised: false
+    });
+  }
+  return teamBridgeStates.get(id);
+}
+function loadTeamBridgeScript() {
+  if (teamBridgeScript !== null) return teamBridgeScript;
+  teamBridgeScript = fs.readFileSync(path.join(__dirname, 'renderer', 'muse-bridge.js'), 'utf8');
+  return teamBridgeScript;
+}
+function trustedMuseView(view) {
+  if (!view || view.webContents.isDestroyed()) return false;
+  try { return new Set(['https://muse.ai', 'https://www.muse.ai']).has(new URL(view.webContents.getURL()).origin); }
+  catch { return false; }
+}
+async function installTeamBridge(id, view) {
+  if (!trustedMuseView(view)) throw new Error('Halaman akun bukan muse.ai.');
+  const state = teamBridgeState(id);
+  if (state.compromised) throw new Error('Pemeriksaan keamanan halaman gagal. Muat ulang akun sebelum melanjutkan.');
+  const currentUrl = view.webContents.getURL();
+  if (state.installedForUrl === currentUrl) return;
+  const source = loadTeamBridgeScript();
+  const code = `(() => {
+    "use strict";
+    if (!['https://muse.ai','https://www.muse.ai'].includes(location.origin) || top !== self) return 'origin';
+    const d = Object.getOwnPropertyDescriptor(window, ${JSON.stringify(state.slot)});
+    if (d) {
+      if (typeof d.value === 'function' && !d.writable && !d.configurable) {
+        try { if (d.value(${JSON.stringify(state.probe)}) === ${JSON.stringify(state.proof)}) return 'ok'; } catch {}
+      }
+      return 'conflict';
+    }
+    const init = (\n${source}\n);
+    return init(${JSON.stringify(state.slot)}, ${JSON.stringify(state.probe)}, ${JSON.stringify(state.proof)}, ${JSON.stringify(state.nonce)}) ? 'ok' : 'conflict';
+  })()`;
+  const result = await view.webContents.executeJavaScript(code, true);
+  if (result !== 'ok') {
+    if (result === 'conflict') state.compromised = true;
+    throw new Error('Jembatan Muse tidak dapat dipasang (' + String(result) + ').');
+  }
+  state.installedForUrl = currentUrl;
+}
+async function callTeamMuse(id, view, args) {
+  if (!trustedMuseView(view)) return 'blocked';
+  const state = teamBridgeState(id);
+  if (state.compromised) return 'blocked';
+  if (state.installedForUrl !== view.webContents.getURL()) {
+    try { await installTeamBridge(id, view); }
+    catch (error) { return 'missing'; }
+  }
+  const payload = { ...args, nonce: state.nonce };
+  const value = JSON.stringify(payload).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const code = `(() => {
+    "use strict";
+    if (!['https://muse.ai','https://www.muse.ai'].includes(location.origin) || top !== self) return 'blocked';
+    const d = Object.getOwnPropertyDescriptor(window, ${JSON.stringify(state.slot)});
+    if (!d) return 'missing';
+    if (typeof d.value !== 'function' || d.writable || d.configurable) return 'blocked';
+    try {
+      if (d.value(${JSON.stringify(state.probe)}) !== ${JSON.stringify(state.proof)}) return 'blocked';
+      return d.value(${JSON.stringify(value)});
+    } catch { return 'invalid'; }
+  })()`;
+  return view.webContents.executeJavaScript(code, true);
+}
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+async function waitForMusePage(view, timeoutMs = 45000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    if (view.webContents.isDestroyed()) throw new Error('Workspace akun tertutup.');
+    if (trustedMuseView(view)) {
+      try {
+        const ready = await view.webContents.executeJavaScript('document.readyState', true);
+        if (ready === 'complete' || ready === 'interactive') return;
+      } catch {}
+    }
+    await delay(400);
+  }
+  throw new Error('Muse belum selesai dimuat. Periksa koneksi atau login akun.');
+}
+async function getTeamView(id) {
+  if (!currentAccountIds().has(id)) throw new Error('Akun tidak terdaftar.');
+  const view = views.get(id) || createView(id);
+  await waitForMusePage(view);
+  await installTeamBridge(id, view);
+  return view;
+}
+async function inspectTeamAccount(id, runId) {
+  const view = await getTeamView(id);
+  const review = runId + '-' + id + '-' + crypto.randomBytes(6).toString('hex');
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const result = await callTeamMuse(id, view, { op: 'inspect', idle: true, review });
+    if (result === 'wait' || result === 'missing') {
+      if (result === 'missing') {
+        teamBridgeState(id).installedForUrl = '';
+        await installTeamBridge(id, view);
+      }
+      await delay(500);
+      continue;
+    }
+    if (result && typeof result === 'object' && result.ticket) {
+      return {
+        accountId: id,
+        account: String(result.account || '').slice(0, 100),
+        thread: String(result.thread || '').slice(0, 100),
+        ticket: result.ticket,
+        view
+      };
+    }
+    const reason = result === 'draft' ? 'Masih ada draf atau lampiran di kolom pesan akun ini.'
+      : result === 'approval' ? 'Ada permintaan izin yang perlu diperiksa di akun ini.'
+      : result === 'ambiguous' ? 'Ada lebih dari satu kolom pesan; pilih percakapan secara manual.'
+      : result === 'manual' ? 'Percakapan atau identitas akun belum dapat diverifikasi.'
+      : result === 'busy' ? 'Akun masih menjalankan tugas lain.'
+      : 'Muse belum siap (' + String(result) + ').';
+    throw new Error(reason);
+  }
+  throw new Error('Kolom pesan Muse belum siap. Buka akun, pastikan login, lalu coba lagi.');
+}
+function teamEvent(jobId, data) {
+  if (win && !win.isDestroyed()) win.webContents.send('ai-team:event', { jobId, ...data });
+}
+function agentPrompt(job, agent, previous) {
+  const role = agent.teamRole || 'Anggota Tim';
+  const handoff = previous.map(item =>
+    '\n\nHASIL KERJA ANGGOTA SEBELUMNYA — ' + item.teamRole + ' (' + item.accountName + '):\n' + item.response
+  ).join('');
+  return [
+    'KAMU ADALAH ' + role.toUpperCase() + ' di tim AZWA CANVAS.',
+    'Kerjakan hanya tanggung jawab khusus yang diberikan pada pesan ini. Jangan mengambil alih tugas anggota lain.',
+    '',
+    'BRIEF ASLI DARI BOS:',
+    job.brief,
+    '',
+    'TUGAS SPESIFIK UNTUK KAMU:',
+    agent.task,
+    '',
+    handoff ? 'BAHAN SERAH TERIMA DARI ANGGOTA SEBELUMNYA:' + handoff : 'Belum ada hasil anggota sebelumnya.',
+    '',
+    'ATURAN HASIL:',
+    '- Berikan hasil kerja yang jelas, terstruktur, dan bisa diteruskan.',
+    '- Tandai asumsi atau informasi yang belum terverifikasi.',
+    '- Jangan mengaku sudah membuat file, gambar, atau video bila belum benar-benar dihasilkan di Muse.',
+    '- Jika membutuhkan keputusan bos, ajukan pertanyaan secara spesifik.',
+    '- Fokus hanya pada tugasmu.'
+  ].join('\n');
+}
+async function sendTeamMessage(job, agent, prompt) {
+  const target = await inspectTeamAccount(agent.accountId, job.id);
+  const view = target.view;
+  const deliveryId = crypto.randomUUID();
+  const batchId = job.id;
+  let result = await callTeamMuse(agent.accountId, view, {
+    op: 'prepare', id: deliveryId, ticket: target.ticket, batch: batchId
+  });
+  if (result !== 'ok') throw new Error('Pemeriksaan persiapan gagal: ' + String(result));
+  result = await callTeamMuse(agent.accountId, view, { op: 'fill', id: deliveryId, text: prompt });
+  if (result !== 'ok') throw new Error('Teks tugas tidak dapat disiapkan: ' + String(result));
+  let clicked = false;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    result = await callTeamMuse(agent.accountId, view, { op: 'send', id: deliveryId });
+    if (result === 'clicked') { clicked = true; break; }
+    if (result === 'wait') { await delay(650); continue; }
+    throw new Error('Pengiriman dihentikan dengan status: ' + String(result));
+  }
+  if (!clicked) throw new Error('Tombol kirim belum siap. Tidak ada pengulangan otomatis setelah status tidak pasti.');
+  let verified = false;
+  for (let attempt = 0; attempt < 18; attempt++) {
+    result = await callTeamMuse(agent.accountId, view, { op: 'verify', id: deliveryId });
+    if (result === 'confirmed') { verified = true; break; }
+    if (result === 'wait') { await delay(750); continue; }
+    throw new Error(result === 'uncertain'
+      ? 'Pesan mungkin sudah terkirim, tetapi belum dapat diverifikasi. Periksa percakapan sebelum mencoba lagi.'
+      : 'Konfirmasi pengiriman gagal: ' + String(result));
+  }
+  if (!verified) throw new Error('Pesan dikirim tetapi konfirmasi tidak diterima. Periksa percakapan; AZWA tidak akan mengirim ulang otomatis.');
+  teamEvent(job.id, { kind: 'agent-sent', accountId: agent.accountId, accountName: agent.accountName, teamRole: agent.teamRole });
+  let lastResponse = '';
+  let stableCount = 0;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (job.stopRequested) throw new Error('Dihentikan oleh bos. Tahap berikutnya tidak dijalankan.');
+    await delay(2500);
+    result = await callTeamMuse(agent.accountId, view, { op: 'teamResult', id: deliveryId });
+    if (result && typeof result === 'object' && result.response) {
+      if (result.state === 'candidate' && result.response === lastResponse) stableCount++;
+      else stableCount = result.state === 'candidate' ? 1 : 0;
+      lastResponse = result.response;
+      teamEvent(job.id, {
+        kind: 'agent-progress',
+        accountId: agent.accountId,
+        accountName: agent.accountName,
+        teamRole: agent.teamRole,
+        state: result.state
+      });
+      if (stableCount >= 2) return result.response.slice(0, 12000);
+    }
+  }
+  throw new Error('Muse belum memberikan jawaban yang stabil dalam batas waktu. Tahap berikutnya dihentikan agar tidak memakai hasil yang belum pasti.');
+}
+async function runTeamJob(job) {
+  const completed = [];
+  try {
+    for (let index = 0; index < job.agents.length; index++) {
+      if (job.stopRequested) {
+        teamEvent(job.id, { kind: 'job-stopped', completed: completed.length });
+        return;
+      }
+      const agent = job.agents[index];
+      teamEvent(job.id, {
+        kind: 'agent-working',
+        index,
+        total: job.agents.length,
+        accountId: agent.accountId,
+        accountName: agent.accountName,
+        teamRole: agent.teamRole,
+        task: agent.task
+      });
+      const prompt = agentPrompt(job, agent, completed);
+      const response = await sendTeamMessage(job, agent, prompt);
+      const completedAgent = { accountId: agent.accountId, accountName: agent.accountName, teamRole: agent.teamRole, response };
+      completed.push(completedAgent);
+      teamEvent(job.id, { kind: 'agent-completed', ...completedAgent, index, total: job.agents.length });
+    }
+    teamEvent(job.id, { kind: 'job-completed', completed: completed.length });
+  } catch (error) {
+    teamEvent(job.id, { kind: 'job-failed', message: String(error.message || error), completed: completed.length });
+  } finally {
+    teamJobs.delete(job.id);
+    teamJobRunning = false;
+  }
+}
+
 function createView(id) {
   if (views.has(id)) return views.get(id);
   const partition = partitionForAccount(id);
@@ -246,6 +500,72 @@ function createWindow() {
 ipcMain.handle('settings:get', () => readSettings());
 ipcMain.handle('settings:save', (_event, value) => saveSettings(value));
 ipcMain.handle('muse:session-stats', () => getSessionStats());
+
+ipcMain.handle('ai-team:preview', async (event, payload) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  const agents = Array.isArray(payload?.agents) ? payload.agents.slice(0, MAX_ACCOUNTS) : [];
+  const output = [];
+  const previewId = crypto.randomUUID();
+  for (const agent of agents) {
+    const account = readSettings().accounts.find(item => item.id === agent.accountId);
+    if (!account) {
+      output.push({ accountId: agent.accountId, ok: false, reason: 'Akun belum ditambahkan di menu Accounts.' });
+      continue;
+    }
+    try {
+      const target = await inspectTeamAccount(account.id, previewId);
+      output.push({
+        accountId: account.id,
+        accountName: account.name,
+        teamRole: account.teamRole,
+        ok: true,
+        destination: target.thread || 'Percakapan aktif Muse',
+        accountLabel: target.account
+      });
+    } catch (error) {
+      output.push({ accountId: account.id, accountName: account.name, teamRole: account.teamRole, ok: false, reason: String(error.message || error) });
+    }
+  }
+  return { ready: output.length === agents.length && output.every(item => item.ok), agents: output };
+});
+ipcMain.handle('ai-team:start', async (event, payload) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  if (teamJobRunning) throw new Error('Masih ada pekerjaan AI Team yang berjalan.');
+  const brief = typeof payload?.brief === 'string' ? payload.brief.trim().slice(0, 12000) : '';
+  const raw = Array.isArray(payload?.agents) ? payload.agents.slice(0, MAX_ACCOUNTS) : [];
+  if (!brief || !raw.length) throw new Error('Brief atau daftar anggota kosong.');
+  const settings = readSettings();
+  const unique = new Set();
+  const agents = [];
+  for (const item of raw) {
+    if (!item || typeof item.accountId !== 'string' || unique.has(item.accountId)) continue;
+    unique.add(item.accountId);
+    const account = settings.accounts.find(row => row.id === item.accountId);
+    if (!account) throw new Error('Akun ' + item.accountId + ' belum dikonfigurasi.');
+    agents.push({
+      accountId: account.id,
+      accountName: account.name,
+      teamRole: account.teamRole,
+      task: typeof item.task === 'string' ? item.task.slice(0, 5000) : ''
+    });
+  }
+  if (!agents.length || agents.length !== raw.length) throw new Error('Daftar anggota tidak valid.');
+  const job = { id: crypto.randomUUID(), brief, agents, stopRequested: false };
+  teamJobs.set(job.id, job);
+  teamJobRunning = true;
+  teamEvent(job.id, { kind: 'job-started', total: agents.length, agents: agents.map(({accountId,accountName,teamRole,task})=>({accountId,accountName,teamRole,task})) });
+  runTeamJob(job);
+  return { jobId: job.id, started: true };
+});
+ipcMain.handle('ai-team:stop', (event, jobId) => {
+  if (!win || event.sender !== win.webContents) return false;
+  const job = teamJobs.get(jobId);
+  if (!job) return false;
+  job.stopRequested = true;
+  teamEvent(job.id, { kind: 'stop-requested' });
+  return true;
+});
+
 
 const MUSE_ORIGINS = new Set(['https://muse.ai', 'https://www.muse.ai']);
 function safeMuseUrl(raw) {
