@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
-const defaultState = { owner: 'Admin', theme: 'dark', accounts: [{ id: 'account-01', name: 'Panic' }, { id: 'account-02', name: 'Kero' }] };
+const defaultState = { owner: 'Admin', theme: 'dark', autoTokenRefresh: true, accounts: [{ id: 'account-01', name: 'Panic' }, { id: 'account-02', name: 'Kero' }] };
 let state = clone(defaultState);
 let page = 'dashboard';
 let accountId = null;
@@ -83,33 +83,68 @@ function renderCards() {
 }
 function renderUsage() {
   const opened = sessionStats.accounts.filter(item => item.opened).length;
+  const usable = sessionStats.accounts.filter(item => item.token?.available === true).length;
   $('accountTotal').textContent = state.accounts.length + ' / 10';
   $('openCount').textContent = opened + ' / ' + state.accounts.length;
   $('totalTokens').textContent = 'Per akun';
-  const verified = sessionStats.accounts.filter(item => item.token?.available === true).length;
-  $('verifiedCount').textContent = verified + ' / ' + state.accounts.length;
-  $('tokenSource').textContent = verified
-    ? verified + ' akun punya data Usage tersimpan'
-    : 'Buka Settings > General > Usage di setiap akun';
-  $('usageRows').innerHTML = state.accounts.map(item => {
+  $('verifiedCount').textContent = usable + ' / ' + state.accounts.length;
+  $('tokenSource').textContent = usable
+    ? usable + ' akun punya data kuota terakhir'
+    : 'Belum ada data kuota yang berhasil dibaca';
+  if ($('autoTokenRefresh')) $('autoTokenRefresh').checked = state.autoTokenRefresh !== false;
+
+  $('usageRows').innerHTML = state.accounts.map((item, index) => {
     const stat = statsFor(item.id);
     const token = stat.token;
     const available = token?.available === true;
-    const used = Number.isFinite(token?.usedPercent) ? token.usedPercent : null;
-    const barWidth = used === null ? 0 : Math.min(100, Math.max(0, used));
+    const weekUsed = Number.isFinite(token?.weekUsedPercent) ? token.weekUsedPercent : null;
+    const extraUsed = Number.isFinite(token?.additionalUsedPercent) ? token.additionalUsedPercent : null;
+    const timer = durationText(stat.openedAt);
     const checkedAt = available && token.checkedAt
       ? new Date(token.checkedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
-      : '';
-    const reset = available && token.resetText ? ' · Reset: ' + token.resetText : '';
-    const tokenLabel = available
-      ? 'Sisa: ' + (token.remainingText || '—') + ' · Terpakai: ' + (used === null ? '—' : used + '%') + reset + (checkedAt ? ' · dicek ' + checkedAt : '')
-      : 'Token: — · buka Settings > General > Usage';
-    return '<div class="usage-row"><div class="usage-account"><b>' + esc(item.name) +
-      '</b><small>' + (available ? 'Login terakhir terkonfirmasi · Usage dibaca' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka')) +
-      '</small></div><div class="usage-meter"><div class="usage-track"><div class="usage-fill" style="width:' + barWidth + '%"></div></div>' +
-      '<small>' + esc(tokenLabel) + '</small></div><div class="usage-time">' +
-      '<b>' + durationText(stat.openedAt) + '</b><small>durasi workspace</small></div></div>';
-  }).join('') || '<p class="muted-small">Tambahkan akun untuk mulai.</p>';
+      : 'Belum diperbarui';
+    const plan = available && token.planName ? token.planName : 'Plan belum terbaca';
+    const weekLabel = weekUsed === null
+      ? 'Belum tersedia'
+      : weekUsed + '% used' + (token.weekResetText ? ' · resets ' + token.weekResetText : '');
+    const extraLabel = available && token.additionalTokensRemaining
+      ? token.additionalTokensRemaining
+      : 'Belum tersedia';
+    const extraUsage = extraUsed === null ? 'Pemakaian —' : extraUsed + '% used';
+    const stateLabel = stat.opened ? 'Workspace active' : 'Belum dibuka';
+    const checkReason = !available && stat.tokenCheck?.reason
+      ? stat.tokenCheck.reason
+      : (!available ? 'Buka Muse > Settings > General > Usage untuk membaca kuota.' : '');
+    return '<article class="quota-card">' +
+      '<header class="quota-card-head">' +
+        '<div class="quota-avatar">' + String(index + 1).padStart(2, '0') + '</div>' +
+        '<div class="quota-account-title"><h3>' + esc(item.name) + '</h3>' +
+          '<div class="quota-status"><span class="status-dot ' + (stat.opened ? 'online' : '') + '"></span>' +
+          esc(stateLabel) + ' <span class="quota-active-time">· Active ' + esc(timer) + '</span></div></div>' +
+        '<button class="quota-refresh" data-refresh-token="' + esc(item.id) + '" title="Refresh kuota akun ini">↻</button>' +
+      '</header>' +
+      '<div class="quota-card-body">' +
+        '<section class="quota-block">' +
+          '<div class="quota-block-head"><b>◉ Muse quota</b><span>' + esc(plan) + '</span></div>' +
+          '<div class="quota-line"><span>Week</span><b>' + esc(weekLabel) + '</b></div>' +
+          '<div class="quota-track"><div class="quota-progress weekly" style="width:' + (weekUsed === null ? 0 : Math.min(100, Math.max(0, weekUsed))) + '%"></div></div>' +
+          '<div class="quota-line muted-line"><span>Weekly allowance</span><small>' + (weekUsed === null ? 'Data belum dibaca' : (100 - weekUsed) + '% remaining') + '</small></div>' +
+        '</section>' +
+        '<section class="quota-block additional-block">' +
+          '<div class="quota-block-head"><b>◈ Additional tokens</b><span>' + (token?.additionalDoesNotExpire ? 'Does not expire' : 'Separate balance') + '</span></div>' +
+          '<div class="additional-balance">' + esc(extraLabel) + '</div>' +
+          '<div class="quota-line muted-line"><span>Additional tokens usage</span><b>' + esc(extraUsage) + '</b></div>' +
+          '<div class="quota-track"><div class="quota-progress additional" style="width:' + (extraUsed === null ? 0 : Math.min(100, Math.max(0, extraUsed))) + '%"></div></div>' +
+        '</section>' +
+      '</div>' +
+      '<footer class="quota-card-foot"><span>Retrieved ' + esc(checkedAt) + '</span>' +
+        '<span class="quota-foot-status">' + (available ? 'Data Usage terbaca' : esc(checkReason)) + '</span></footer>' +
+    '</article>';
+  }).join('') || '<div class="empty-state"><h2>Belum ada akun</h2><p>Tambahkan akun Muse melalui menu Accounts.</p></div>';
+
+  document.querySelectorAll('[data-refresh-token]').forEach(button => {
+    button.onclick = () => refreshTokenData(button.dataset.refreshToken, false);
+  });
 }
 function renderRows() {
   $('rows').innerHTML = state.accounts.map((item, index) =>
@@ -393,24 +428,36 @@ $('unifiedFilter').addEventListener('change', event => {
   unifiedFilter = event.target.value;
   renderUnifiedChats();
 });
-$('refreshTokenData').onclick = async () => {
-  const button = $('refreshTokenData');
-  button.disabled = true;
-  button.textContent = 'Membaca Usage…';
+async function refreshTokenData(accountId = null, silent = false) {
+  const button = accountId
+    ? document.querySelector('[data-refresh-token="' + CSS.escape(accountId) + '"]')
+    : $('refreshTokenData');
+  const oldLabel = button?.textContent || '';
+  if (button) { button.disabled = true; button.textContent = '…'; }
   try {
-    sessionStats = await window.azwa.refreshTokenData();
-    renderAll();
-    const found = sessionStats.accounts.filter(item => item.token?.available === true).length;
-    addLog('Refresh token: data Usage terbaca untuk ' + found + ' dari ' + state.accounts.length + ' akun.');
-    if (!found) {
-      alert('Belum ada angka Usage yang terbaca. Buka akun Panic/Kero satu per satu, masuk ke Menu Muse > Settings > General > Usage, lalu kembali ke Dashboard dan tekan Refresh token.');
+    sessionStats = await window.azwa.refreshTokenData(accountId);
+    renderUsage();
+    const target = accountId ? sessionStats.accounts.find(item => item.id === accountId) : null;
+    const updatedCount = sessionStats.updated?.length || 0;
+    if (accountId) {
+      const name = state.accounts.find(item => item.id === accountId)?.name || 'akun';
+      if (target?.token?.available) addLog('Kuota ' + name + ' diperbarui.');
+      else if (!silent) alert(target?.tokenCheck?.reason || 'Panel Muse quota belum terbaca. Buka Settings > General > Usage pada akun ini, lalu refresh lagi.');
+    } else {
+      addLog('Refresh kuota selesai: ' + updatedCount + ' akun berhasil dibaca.');
+      if (!updatedCount && !silent) alert('Belum ada panel Usage yang terbaca. Buka Muse > Settings > General > Usage pada akun yang ingin diperiksa. AZWA tidak akan mengubah halaman chat secara otomatis.');
     }
   } catch (error) {
-    alert('Gagal membaca Usage Muse: ' + error.message);
+    if (!silent) alert('Gagal membaca kuota Muse: ' + error.message);
   } finally {
-    button.disabled = false;
-    button.textContent = '↻ Refresh token';
+    if (button) { button.disabled = false; button.textContent = oldLabel || (accountId ? '↻' : '↻ Refresh semua'); }
   }
+}
+$('refreshTokenData').onclick = () => refreshTokenData(null, false);
+$('autoTokenRefresh').onchange = async event => {
+  state.autoTokenRefresh = event.target.checked;
+  await saveState();
+  addLog('Auto refresh kuota ' + (state.autoTokenRefresh ? 'diaktifkan (5 menit).' : 'dimatikan.'));
 };
 $('goBack').onclick = () => window.azwa.back();
 $('goForward').onclick = () => window.azwa.forward();
@@ -446,4 +493,9 @@ document.querySelectorAll('.page').forEach(element => element.addEventListener('
   formatClock();
   setInterval(formatClock, 1000);
   setInterval(refreshSessionStats, 1000);
+  setInterval(() => {
+    if (state.autoTokenRefresh !== false && document.visibilityState === 'visible') {
+      refreshTokenData(null, true);
+    }
+  }, 5 * 60 * 1000);
 })();
