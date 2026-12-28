@@ -1,17 +1,33 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
-const defaultState = { owner: 'Admin', theme: 'dark', autoTokenRefresh: true, accounts: [{ id: 'account-01', name: 'Panic' }, { id: 'account-02', name: 'Kero' }] };
+const TEAM_ROLE_DEFAULTS = ['Bos', 'Wakil Bos', 'Manager', 'SPV', 'Team Leader', 'Copywriter', 'Desainer Grafis', 'Video Editor 1', 'Video Editor 2', 'Video Editor 3'];
+const TEAM_ROLE_INFO = {
+  'Bos': { rank: 80, work: 'Quality control final. Periksa hasil Wakil Bos, temukan kekurangan, dan tetapkan revisi akhir.' },
+  'Wakil Bos': { rank: 70, work: 'Quality control. Audit hasil kerja, cek kelengkapan dan akurasi, lalu berikan daftar revisi.' },
+  'Manager': { rank: 60, work: 'Rapikan hasil kerja, satukan masukan anggota, dan siapkan ringkasan yang mudah dieksekusi.' },
+  'SPV': { rank: 50, work: 'Awasi pelaksanaan, cek kesesuaian brief, dan siapkan hasil final untuk diserahkan.' },
+  'Team Leader': { rank: 10, work: 'Ubah brief menjadi arahan, pembagian langkah, standar kualitas, dan panduan untuk anggota berikutnya.' },
+  'Copywriter': { rank: 20, work: 'Riset materi, periksa fakta dan sumber, susun struktur, lalu tulis naskah/copy yang siap ditinjau.' },
+  'Desainer Grafis': { rank: 30, work: 'Tinjau brief dan naskah, lalu susun konsep visual, layout, hierarki informasi, dan arahan desain.' },
+  'Video Editor 1': { rank: 40, work: 'Susun rencana video pertama: alur, scene, durasi, visual, transisi, dan kebutuhan aset.' },
+  'Video Editor 2': { rank: 41, work: 'Buat alternatif editing/video kedua, periksa kesinambungan cerita dan kualitas visual/audio.' },
+  'Video Editor 3': { rank: 42, work: 'Lakukan pemeriksaan akhir video, cari kekurangan, dan siapkan daftar koreksi serta output final.' }
+};
+const defaultState = { owner: 'Admin', theme: 'dark', autoTokenRefresh: true, accounts: [{ id: 'account-01', name: 'Panic', teamRole: 'Bos' }, { id: 'account-02', name: 'Kero', teamRole: 'Wakil Bos' }] };
 let state = clone(defaultState);
 let page = 'dashboard';
 let accountId = null;
 let tab = 'workspace';
 let sessionStats = { activeId: null, accounts: [] };
 let logs = [];
-let unifiedChats = [];
-let unifiedFilter = 'all';
 let fullWorkspace = false;
 let tokenRefreshInProgress = false;
+let teamPlan = null;
+let teamPreview = null;
+let teamJobId = null;
+let teamTimeline = [];
+let teamSelected = new Set();
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -155,13 +171,16 @@ function renderUsage() {
   });
 }
 function renderRows() {
-  $('rows').innerHTML = state.accounts.map((item, index) =>
-    '<div class="accountrow"><b class="num">' + String(index + 1).padStart(2, '0') +
-    '</b><div class="account-row-main"><input data-name="' + esc(item.id) +
-    '" maxlength="48" value="' + esc(item.name) + '"><small>' +
-    (statsFor(item.id).opened ? 'Workspace dibuka · ' + durationText(statsFor(item.id).openedAt) : 'Belum dibuka') +
-    '</small></div><button class="ghost open-row" data-open="' + esc(item.id) + '">Buka</button></div>'
-  ).join('');
+  $('rows').innerHTML = state.accounts.map((item, index) => {
+    const selectedRole = item.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim';
+    const roleOptions = [...TEAM_ROLE_DEFAULTS, ...(TEAM_ROLE_DEFAULTS.includes(selectedRole) ? [] : [selectedRole])];
+    return '<div class="accountrow team-account-row"><b class="num">' + String(index + 1).padStart(2, '0') +
+      '</b><div class="account-row-main"><input data-name="' + esc(item.id) +
+      '" maxlength="48" value="' + esc(item.name) + '"><select data-role="' + esc(item.id) + '" aria-label="Jabatan ' + esc(item.name) + '">' +
+      roleOptions.map(role => '<option value="' + esc(role) + '"' + (role === selectedRole ? ' selected' : '') + '>' + esc(role) + '</option>').join('') +
+      '</select><small>' + (statsFor(item.id).opened ? 'Workspace dibuka · ' + durationText(statsFor(item.id).openedAt) : 'Belum dibuka') +
+      '</small></div><button class="ghost open-row" data-open="' + esc(item.id) + '">Buka</button></div>';
+  }).join('');
   document.querySelectorAll('[data-open]').forEach(button => {
     button.onclick = () => openAccount(button.dataset.open);
   });
@@ -183,7 +202,7 @@ function renderAll() {
   renderRows();
   renderUsage();
   renderLogs();
-  renderUnifiedChats();
+  renderTeamRoleOverview();
   if (page === 'monitor') renderMonitor();
 }
 function measureView() {
@@ -198,93 +217,181 @@ function setFullWorkspace(enabled) {
   $('fullToggle').title = fullWorkspace ? 'Kembali ke tampilan normal' : 'Perbesar ruang Muse';
   requestAnimationFrame(() => requestAnimationFrame(measureView));
 }
-function renderUnifiedChats() {
-  const filter = $('unifiedFilter');
-  if (!filter) return;
-  const currentValue = unifiedFilter;
-  filter.innerHTML = '<option value="all">Semua akun</option>' +
-    state.accounts.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('');
-  filter.value = state.accounts.some(item => item.id === currentValue) ? currentValue : 'all';
-  unifiedFilter = filter.value;
-  const search = ($('unifiedSearch')?.value || '').trim().toLowerCase();
-  const entries = unifiedChats.flatMap(group => (group.chats || []).map(chat => ({
-    accountId: group.accountId,
-    accountName: group.accountName,
-    state: group.state,
-    title: chat.title,
-    url: chat.url,
-    kind: chat.kind
-  }))).filter(item =>
-    (unifiedFilter === 'all' || item.accountId === unifiedFilter) &&
-    (!search || (item.title + ' ' + item.accountName).toLowerCase().includes(search))
-  );
-  $('unifiedCount').textContent = entries.length + ' percakapan';
-  if (!entries.length) {
-    const opened = unifiedChats.some(group => group.state === 'ready');
-    $('unifiedList').innerHTML = '<div class="empty-state"><div class="symbol">▤</div><h2>' +
-      (opened ? 'Belum ada side chat yang ditemukan' : 'Buka akun Muse terlebih dahulu') +
-      '</h2><p>' + (opened
-        ? 'Main Chat akun yang terbuka akan muncul di sini. Jika side chat tidak terdeteksi, buka percakapan langsung dari workspace akun.'
-        : 'Buka Panic dan Kero dari sidebar minimal satu kali, lalu tekan Perbarui daftar. Inbox akan menggabungkan percakapan yang bisa dikenali dari sesi tersebut.') +
-      '</p></div>';
-    return;
+function normalizeText(value) {
+  return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+function roleRank(role) {
+  return TEAM_ROLE_INFO[role]?.rank ?? 55;
+}
+function roleTask(role) {
+  return TEAM_ROLE_INFO[role]?.work || 'Kerjakan bagian yang ditugaskan, laporkan hasil, asumsi, dan hal yang masih perlu keputusan bos.';
+}
+function findTeamMentions(brief) {
+  const text = normalizeText(brief);
+  const mentions = [];
+  state.accounts.forEach((account, index) => {
+    const ordinal = index + 1;
+    const role = account.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim';
+    const patterns = [
+      new RegExp('\\bakun\\s*(?:ke\\s*[- ]?\\s*)?0?' + ordinal + '\\b', 'gi'),
+      new RegExp('\\baccount\\s*(?:#|no\\.?\\s*)?0?' + ordinal + '\\b', 'gi')
+    ];
+    const roleName = normalizeText(role);
+    if (roleName.length >= 3) {
+      const escaped = roleName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+      patterns.push(new RegExp('\\b' + escaped + '\\b', 'gi'));
+    }
+    const accountName = normalizeText(account.name);
+    if (accountName.length >= 3) {
+      const escaped = accountName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
+      patterns.push(new RegExp('\\b' + escaped + '\\b', 'gi'));
+    }
+    const positions = [];
+    for (const pattern of patterns) {
+      let match;
+      while ((match = pattern.exec(text)) !== null) {
+        positions.push({ start: match.index, end: match.index + match[0].length });
+      }
+    }
+    if (positions.length) {
+      positions.sort((a, b) => a.start - b.start);
+      const first = positions[0];
+      mentions.push({
+        accountId: account.id, accountName: account.name, teamRole: role,
+        ordinal, start: first.start, end: first.end
+      });
+    }
+  });
+  mentions.sort((a, b) => a.start - b.start);
+  return mentions;
+}
+function buildTeamPlanData(brief) {
+  const mentions = findTeamMentions(brief);
+  if (!mentions.length) {
+    return { agents: [], message: 'Belum ada akun atau jabatan yang disebut. Sebut nomor akun, misalnya “akun ke-6”, atau jabatan seperti “Copywriter”.' };
   }
-  $('unifiedList').innerHTML = entries.map(item =>
-    '<button class="unified-chat-row" data-unified-account="' + esc(item.accountId) +
-    '" data-unified-url="' + esc(item.url) + '"><span class="unified-chat-icon">▤</span>' +
-    '<span class="unified-chat-copy"><b>' + esc(item.title) + '</b><small>' +
-    esc(item.accountName) + ' · ' + (item.kind === 'main' ? 'Main Chat' : 'Percakapan') +
-    '</small></span><span class="unified-open">Buka →</span></button>'
+  const agents = mentions.map((mention, index) => {
+    const nextStart = mentions[index + 1]?.start ?? brief.length;
+    let task = brief.slice(mention.end, nextStart).replace(/^[\s,;:—-]+|[\s,;:—-]+$/g, '').trim();
+    if (!task || task.length < 3) task = roleTask(mention.teamRole);
+    return {
+      accountId: mention.accountId, accountName: mention.accountName, teamRole: mention.teamRole,
+      ordinal: mention.ordinal, task, selected: true, rank: roleRank(mention.teamRole)
+    };
+  }).sort((a, b) => a.rank - b.rank || a.ordinal - b.ordinal);
+  return { agents, message: '' };
+}
+function renderTeamRoleOverview() {
+  const host = $('teamRoleOverview');
+  if (!host) return;
+  host.innerHTML = state.accounts.map((account, index) =>
+    '<div class="team-role-tile"><span class="team-role-number">' + String(index + 1).padStart(2, '0') +
+    '</span><div><b>' + esc(account.name) + '</b><small>' +
+    esc(account.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim') + '</small></div></div>'
+  ).join('') || '<p class="muted-small">Tambahkan akun dan tetapkan jabatannya di Accounts.</p>';
+}
+function renderTeamPlan() {
+  if (!$('teamPlan') || !teamPlan) return;
+  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
+  $('teamSelectedCount').textContent = selected.length + ' anggota dipilih';
+  $('teamParticipants').innerHTML = teamPlan.agents.map(agent =>
+    '<label class="team-participant ' + (teamSelected.has(agent.accountId) ? 'selected' : '') + '">' +
+    '<input type="checkbox" data-team-select="' + esc(agent.accountId) + '"' +
+    (teamSelected.has(agent.accountId) ? ' checked' : '') + '>' +
+    '<span class="team-role-number">' + String(agent.ordinal).padStart(2, '0') + '</span>' +
+    '<span><b>' + esc(agent.accountName) + '</b><small>' + esc(agent.teamRole) + '</small></span></label>'
   ).join('');
-  document.querySelectorAll('[data-unified-account]').forEach(button => {
-    button.onclick = () => openUnifiedChat(button.dataset.unifiedAccount, button.dataset.unifiedUrl);
+  $('teamTaskList').innerHTML = selected.map((agent, index) =>
+    '<article class="team-task-card"><div class="team-task-order">' + String(index + 1).padStart(2, '0') +
+    '</div><div class="team-task-main"><div class="team-task-title"><b>' + esc(agent.teamRole) +
+    '</b><span>' + esc(agent.accountName) + '</span></div><p>' + esc(agent.task) +
+    '</p><small>Instruksi peran: ' + esc(roleTask(agent.teamRole)) + '</small></div></article>'
+  ).join('') || '<div class="empty-state"><h2>Tidak ada anggota dipilih</h2><p>Pilih setidaknya satu anggota tim.</p></div>';
+  const ready = teamPreview?.ready === true && selected.length > 0;
+  $('teamStart').disabled = !ready;
+  $('teamPlanStatus').textContent = ready
+    ? 'Semua tujuan akun berhasil diverifikasi. Periksa rencana lalu setujui pengiriman.'
+    : teamPreview
+      ? 'Ada akun yang belum siap. Perbaiki tujuan atau sesi sebelum mengirim.'
+      : 'Periksa akun dan tujuan sebelum pengiriman.';
+  if (teamPreview) {
+    $('teamDestinations').innerHTML = teamPreview.agents.map(item =>
+      '<div class="team-destination ' + (item.ok ? 'ready' : 'blocked') + '"><b>' +
+      esc(item.teamRole || 'Anggota Tim') + ' · ' + esc(item.accountName || item.accountId) +
+      '</b><small>' + (item.ok ? 'Tujuan: ' + esc(item.destination || 'Percakapan aktif') :
+      'Belum siap: ' + esc(item.reason || 'Periksa akun')) + '</small></div>'
+    ).join('');
+  }
+  document.querySelectorAll('[data-team-select]').forEach(input => {
+    input.onchange = () => {
+      if (input.checked) teamSelected.add(input.dataset.teamSelect);
+      else teamSelected.delete(input.dataset.teamSelect);
+      teamPreview = null;
+      $('teamDestinations').innerHTML = '<p class="muted-small">Daftar berubah. Periksa tujuan lagi sebelum memulai.</p>';
+      renderTeamPlan();
+    };
   });
 }
-async function refreshUnifiedChats() {
-  const button = $('refreshUnified');
-  button.disabled = true;
-  button.textContent = 'Memindai…';
-  try {
-    unifiedChats = await window.azwa.getUnifiedChats();
-    renderUnifiedChats();
-    const count = unifiedChats.reduce((total, group) => total + (group.chats?.length || 0), 0);
-    addLog('Memperbarui Chat Gabungan: ' + count + ' item dari ' + unifiedChats.length + ' akun.');
-  } catch (error) {
-    $('unifiedCount').textContent = 'Gagal memuat';
-    $('unifiedList').innerHTML = '<div class="empty-state"><h2>Daftar chat gagal dimuat</h2><p>' + esc(error.message) + '</p></div>';
-  } finally {
-    button.disabled = false;
-    button.textContent = '↻ Perbarui daftar';
+function addTeamTimeline(kind, data = {}) {
+  const host = $('teamTimeline');
+  if (!host) return;
+  const labels = {
+    'job-started': 'Pekerjaan dimulai',
+    'agent-working': 'Sedang mengerjakan tugas',
+    'agent-sent': 'Instruksi berhasil dikirim ke Muse',
+    'agent-progress': 'Muse sedang memproses',
+    'agent-completed': 'Hasil diterima',
+    'job-completed': 'Seluruh anggota terpilih selesai',
+    'job-failed': 'Pekerjaan berhenti',
+    'job-stopped': 'Pekerjaan dihentikan',
+    'stop-requested': 'Permintaan berhenti diterima'
+  };
+  if (kind === 'job-started') {
+    teamTimeline = [];
+    $('teamRunStatus').textContent = data.total + ' anggota terpilih sedang bekerja berurutan.';
   }
+  if (kind === 'agent-working') $('teamRunStatus').textContent = (data.index + 1) + ' / ' + data.total + ' · ' + data.teamRole + ' sedang bekerja.';
+  if (kind === 'agent-completed') $('teamRunStatus').textContent = data.teamRole + ' selesai. Hasil diteruskan ke anggota berikutnya bila ada.';
+  if (kind === 'job-completed') {
+    $('teamRunStatus').textContent = 'Selesai. ' + data.completed + ' anggota berhasil mengirim dan mengembalikan hasil.';
+    $('teamStop').disabled = true;
+  }
+  if (kind === 'job-failed') {
+    $('teamRunStatus').textContent = 'Berhenti: ' + data.message;
+    $('teamStop').disabled = true;
+  }
+  if (kind === 'job-stopped') {
+    $('teamRunStatus').textContent = 'Dihentikan. ' + data.completed + ' anggota telah menyelesaikan tugas.';
+    $('teamStop').disabled = true;
+  }
+  const card = document.createElement('article');
+  card.className = 'team-message ' + (kind === 'agent-completed' ? 'completed' : kind === 'job-failed' ? 'failed' : '');
+  const title = data.teamRole
+    ? data.teamRole + (data.accountName ? ' · ' + data.accountName : '')
+    : (labels[kind] || kind);
+  const body = data.response || data.task || data.message || labels[kind] || '';
+  card.innerHTML = '<div class="team-message-meta"><b>' + esc(title) + '</b><small>' +
+    new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) +
+    ' · ' + esc(labels[kind] || kind) + '</small></div><div class="team-message-body">' +
+    esc(body) + '</div>';
+  host.append(card);
 }
-async function openUnifiedChat(id, url) {
-  const item = state.accounts.find(account => account.id === id);
-  if (!item) return;
-  accountId = id;
-  tab = 'workspace';
-  $('number').textContent = String(state.accounts.indexOf(item) + 1).padStart(2, '0');
-  $('accountTitle').textContent = item.name;
-  $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
-  $('placeholderName').textContent = item.name;
-  $('workTitle').textContent = item.name + ' · Muse Workspace';
-  showTab('workspace');
-  setFullWorkspace(true);
-  setPage('account');
-  $('pageStatus').textContent = 'Membuka percakapan…';
-  try {
-    await window.azwa.openChat(id, url);
-    await refreshSessionStats();
-    $('accountState').textContent = 'Percakapan dibuka · login belum diverifikasi';
-    $('placeholder').classList.add('hidden');
-    addLog('Membuka percakapan ' + item.name + ' dari Chat Gabungan.');
-  } catch (error) {
-    $('pageStatus').textContent = 'Gagal membuka percakapan: ' + error.message;
-  }
+function buildTeamPlan() {
+  const brief = $('teamBrief').value.trim();
+  if (!brief) return alert('Tulis dulu perintah untuk tim.');
+  const plan = buildTeamPlanData(brief);
+  if (!plan.agents.length) return alert(plan.message);
+  teamPlan = { brief, agents: plan.agents };
+  teamSelected = new Set(plan.agents.map(agent => agent.accountId));
+  teamPreview = null;
+  $('teamPlan').classList.remove('hidden');
+  $('teamDestinations').innerHTML = '<p class="muted-small">Klik “Periksa akun & tujuan” untuk memastikan setiap akun siap dan percakapan benar.</p>';
+  renderTeamPlan();
 }
 function pageLabel(next) {
   return next === 'account' ? (currentAccount()?.name || 'Workspace') :
     ({ dashboard: 'Dashboard', accounts: 'Accounts', monitor: 'Monitor',
-       'unified-chat': 'Chat Gabungan', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
+       'ai-team': 'Ruang Komando', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
        settings: 'Settings' }[next] || next);
 }
 function setPage(next) {
@@ -300,7 +407,7 @@ function setPage(next) {
     window.azwa.hideMuse();
   }
   if (next === 'account') requestAnimationFrame(measureView);
-  if (next === 'unified-chat') renderUnifiedChats();
+  if (next === 'ai-team') renderTeamRoleOverview();
   if (next === 'monitor') renderMonitor();
   renderSidebar();
 }
@@ -362,7 +469,7 @@ async function addAccount() {
     return;
   }
   const id = 'acct-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-  state.accounts.push({ id, name: normalized });
+  state.accounts.push({ id, name: normalized, teamRole: TEAM_ROLE_DEFAULTS[state.accounts.length] || 'Anggota Tim' });
   await saveState();
   addLog('Menambahkan akun ' + normalized + '.');
 }
@@ -413,6 +520,10 @@ $('saveNames').onclick = async () => {
     const item = state.accounts.find(account => account.id === input.dataset.name);
     if (item) item.name = input.value.trim().slice(0, 48) || item.name;
   });
+  document.querySelectorAll('[data-role]').forEach(input => {
+    const item = state.accounts.find(account => account.id === input.dataset.role);
+    if (item) item.teamRole = input.value.trim().slice(0, 40) || item.teamRole;
+  });
   await saveState();
   if (page === 'account') {
     const item = currentAccount();
@@ -422,7 +533,8 @@ $('saveNames').onclick = async () => {
       $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
     }
   }
-  addLog('Mengubah nama akun.');
+  renderTeamRoleOverview();
+  addLog('Mengubah nama dan jabatan akun.');
 };
 $('saveSingle').onclick = async () => {
   const item = currentAccount();
@@ -436,11 +548,64 @@ $('saveSingle').onclick = async () => {
 $('openMuse').onclick = () => openAccount(accountId);
 $('openMuse2').onclick = () => openAccount(accountId);
 $('fullToggle').onclick = () => setFullWorkspace(!fullWorkspace);
-$('refreshUnified').onclick = refreshUnifiedChats;
-$('unifiedSearch').addEventListener('input', renderUnifiedChats);
-$('unifiedFilter').addEventListener('change', event => {
-  unifiedFilter = event.target.value;
-  renderUnifiedChats();
+$('teamBrief').addEventListener('input', () => {
+  $('teamBriefCount').textContent = $('teamBrief').value.length + ' / 12000';
+});
+$('teamBuildPlan').onclick = buildTeamPlan;
+$('teamCheckTargets').onclick = async () => {
+  if (!teamPlan) return;
+  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
+  if (!selected.length) return alert('Pilih minimal satu anggota.');
+  const button = $('teamCheckTargets');
+  button.disabled = true;
+  button.textContent = 'Memeriksa tujuan…';
+  teamPreview = null;
+  renderTeamPlan();
+  try {
+    teamPreview = await window.azwa.previewTeam({ agents: selected.map(agent => ({ accountId: agent.accountId })) });
+    renderTeamPlan();
+    if (!teamPreview.ready) $('teamPlanStatus').textContent = 'Ada akun yang belum siap. Buka akun tersebut, login, lalu coba periksa lagi.';
+  } catch (error) {
+    $('teamDestinations').innerHTML = '<p class="team-blocked">' + esc(error.message) + '</p>';
+  } finally {
+    button.disabled = false;
+    button.textContent = 'Periksa akun & tujuan';
+  }
+};
+$('teamStart').onclick = async () => {
+  if (!teamPlan || !teamPreview?.ready) return;
+  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
+  if (!selected.length) return;
+  if (!confirm('Kirim tugas sesuai urutan kepada ' + selected.length + ' akun yang dipilih? Akun lain tidak akan menerima pesan.')) return;
+  $('teamStart').disabled = true;
+  $('teamStop').disabled = false;
+  $('teamRun').classList.remove('hidden');
+  $('teamTimeline').innerHTML = '';
+  try {
+    const result = await window.azwa.startTeamJob({
+      brief: teamPlan.brief,
+      agents: selected.map(agent => ({ accountId: agent.accountId, task: agent.task }))
+    });
+    teamJobId = result.jobId;
+    $('teamRunStatus').textContent = 'Job ' + result.jobId.slice(0, 8) + ' dimulai.';
+  } catch (error) {
+    $('teamStart').disabled = false;
+    $('teamStop').disabled = true;
+    alert('Pekerjaan tidak dapat dimulai: ' + error.message);
+  }
+};
+$('teamStop').onclick = async () => {
+  if (!teamJobId) return;
+  await window.azwa.stopTeamJob(teamJobId);
+  $('teamStop').disabled = true;
+};
+window.azwa.onTeamEvent(event => {
+  if (event.jobId !== teamJobId) return;
+  addTeamTimeline(event.kind, event);
+  if (['job-completed','job-failed','job-stopped'].includes(event.kind)) {
+    $('teamStart').disabled = false;
+    $('teamStop').disabled = true;
+  }
 });
 async function refreshTokenData(accountId = null, silent = false) {
   if (tokenRefreshInProgress) return;
