@@ -325,6 +325,10 @@ function agentPrompt(job, agent, previous) {
 }
 async function sendTeamMessage(job, agent, prompt) {
   const target = await inspectTeamAccount(agent.accountId, job.id);
+  if ((agent.expectedThread && target.thread !== agent.expectedThread) ||
+      (agent.expectedAccountLabel && target.account !== agent.expectedAccountLabel)) {
+    throw new Error('Tujuan percakapan berubah setelah preview. Periksa kembali akun dan thread sebelum membuat job baru.');
+  }
   const view = target.view;
   const deliveryId = crypto.randomUUID();
   const batchId = job.id;
@@ -555,7 +559,9 @@ ipcMain.handle('ai-team:start', async (event, payload) => {
       accountId: account.id,
       accountName: account.name,
       teamRole: account.teamRole,
-      task: typeof item.task === 'string' ? item.task.slice(0, 5000) : ''
+      task: typeof item.task === 'string' ? item.task.slice(0, 5000) : '',
+      expectedThread: typeof item.expectedThread === 'string' ? item.expectedThread.slice(0, 200) : '',
+      expectedAccountLabel: typeof item.expectedAccountLabel === 'string' ? item.expectedAccountLabel.slice(0, 100) : ''
     });
   }
   if (!agents.length || agents.length !== raw.length) throw new Error('Daftar anggota tidak valid.');
