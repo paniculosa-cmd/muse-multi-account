@@ -351,6 +351,9 @@ ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
     const id = account.id;
     let checker = null;
     try {
+      const checkerSession = session.fromPartition(partitionForAccount(id));
+      checkerSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+      checkerSession.setPermissionCheckHandler(() => false);
       checker = new BrowserWindow({
         show: false,
         skipTaskbar: true,
