@@ -452,6 +452,7 @@ async function refreshTokenData(accountId = null, silent = false) {
   if (button) { button.disabled = true; button.textContent = '…'; }
   try {
     sessionStats = await window.azwa.refreshTokenData(accountId);
+    renderSidebar();
     renderUsage();
     const target = accountId ? sessionStats.accounts.find(item => item.id === accountId) : null;
     const updatedCount = sessionStats.updated?.length || 0;
