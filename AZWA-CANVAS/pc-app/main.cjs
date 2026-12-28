@@ -301,10 +301,10 @@ function teamEvent(jobId, data) {
 function agentPrompt(job, agent, previous) {
   const role = agent.teamRole || 'Anggota Tim';
   const handoffFull = previous.map(item =>
-    '\\n\\nHASIL KERJA ANGGOTA SEBELUMNYA — ' + item.teamRole + ' (' + item.accountName + '):\\n' + item.response
+    '\n\nHASIL KERJA ANGGOTA SEBELUMNYA — ' + item.teamRole + ' (' + item.accountName + '):\n' + item.response
   ).join('');
   const handoff = handoffFull.length > 18000
-    ? handoffFull.slice(0, 18000) + '\\n[Ringkasan serah-terima dipotong agar prompt tetap terkendali.]'
+    ? handoffFull.slice(0, 18000) + '\n[Ringkasan serah-terima dipotong agar prompt tetap terkendali.]'
     : handoffFull;
   return [
     'KAMU ADALAH ' + role.toUpperCase() + ' di tim AZWA CANVAS.',
@@ -326,6 +326,7 @@ function agentPrompt(job, agent, previous) {
     '- Fokus hanya pada tugasmu.'
   ].join('\n');
 }
+
 async function sendTeamMessage(job, agent, prompt) {
   if (job.stopRequested) throw new Error('Dihentikan oleh bos sebelum tahap ini dikirim.');
   const target = await inspectTeamAccount(agent.accountId, job.id);
