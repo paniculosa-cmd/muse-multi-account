@@ -1,0 +1,50 @@
+name: Import Ruang Muse v1.3.1 source
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out AZWA CANVAS development branch
+        uses: actions/checkout@v4
+        with:
+          ref: azwa-canvas/development
+          fetch-depth: 0
+
+      - name: Download the pinned upstream release
+        run: |
+          git clone --depth 1 --branch v1.3.1 https://github.com/yonschpnks/ruang-muse.git /tmp/ruang-muse
+          test -f /tmp/ruang-muse/LICENSE
+          test -f /tmp/ruang-muse/app/src/main/java/id/ruangmuse/hub/MainActivity.java
+          mkdir -p AZWA-CANVAS/upstream/ruang-muse-v1.3.1
+          cp -a /tmp/ruang-muse/. AZWA-CANVAS/upstream/ruang-muse-v1.3.1/
+          rm -rf AZWA-CANVAS/upstream/ruang-muse-v1.3.1/.git
+
+      - name: Record upstream provenance
+        run: |
+          cat > AZWA-CANVAS/upstream/ruang-muse-v1.3.1/UPSTREAM-REFERENCE.md <<'EOF'
+          # Upstream source reference
+
+          - Repository: https://github.com/yonschpnks/ruang-muse
+          - Release tag: v1.3.1
+          - License: GNU GPL-3.0 (see LICENSE in this directory)
+          - This directory is a pinned upstream snapshot for local development and auditing.
+          - Preserve original copyright and license notices in all derivative distributions.
+          EOF
+
+      - name: Commit source snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add AZWA-CANVAS/upstream/ruang-muse-v1.3.1
+          if git diff --cached --quiet; then
+            echo "No upstream changes to import."
+          else
+            git commit -m "chore: import Ruang Muse v1.3.1 upstream source snapshot"
+            git push origin azwa-canvas/development
+          fi
