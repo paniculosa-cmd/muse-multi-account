@@ -457,7 +457,7 @@ async function refreshTokenData(accountId = null, silent = false) {
     } else {
       if (!silent) {
         addLog('Refresh kuota selesai: ' + updatedCount + ' akun berhasil dibaca.');
-        if (!updatedCount) alert('Belum ada panel Usage yang terbaca. Periksa koneksi akun atau buka Muse > Settings > General > Usage. AZWA tidak akan mengubah halaman chat utama.');
+        if (!updatedCount) alert('Belum ada panel Usage yang terbaca. Periksa apakah akun sudah login dan Menu > Settings > General > Usage masih dapat dibuka di Muse. AZWA tidak mengubah halaman chat utama saat pemeriksaan berjalan.');
       }
     }
   } catch (error) {
