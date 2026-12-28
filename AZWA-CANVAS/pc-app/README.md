@@ -1,54 +1,38 @@
 # AZWA CANVAS PC Desktop
 
-A local-first Windows desktop workspace derived from Ruang Muse under GPL-3.0.
+Windows portable workspace derived from Ruang Muse under GPL-3.0.
 
-## What this build is
+## v0.4 account navigation
 
-This is the first Electron desktop shell for the PC-first AZWA CANVAS workflow. Muse pages are shown inside the AZWA window using Electron WebContentsView, rather than opening a separate Chrome tab.
-
-## Ten isolated account sessions
-
-Each account gets its own persistent Electron session partition:
-- persist:azwa-muse-account-01 through persist:azwa-muse-account-10
-
-Electron documents that persistent partitions store sessions separately and pages using the same partition share that session. The app creates one partition per account. Session isolation is an implementation target and still requires manual validation with separate test accounts before relying on it.
+- Sidebar lists configured accounts only; it no longer displays ten empty slots.
+- First run uses two account labels: Panic and Kero.
+- Click an account in the sidebar to switch straight to its embedded Muse workspace.
+- Add further profiles up to ten from the sidebar or Accounts page.
+- Each profile uses a stable, distinct persistent Electron session partition.
+- Dashboard shows elapsed workspace duration since the account was first opened during the current app run.
+- Dashboard includes a per-account token comparison panel. Token values remain unavailable until a real supported Muse data source has been verified; usage bars are deliberately unfilled instead of showing estimates.
+- The app separates "workspace opened" from "login verified". A loaded Muse page is not proof of authentication.
 
 ## Privacy and security
 
-- Muse is opened directly at https://muse.ai/ inside the selected account's embedded workspace.
-- The app never asks for Muse passwords in an AZWA form.
-- No Muse cookies, credentials, or tokens are copied into app settings.
-- The local renderer has Node integration disabled, context isolation enabled, sandbox enabled, and a restrictive Content Security Policy.
-- Embedded Muse views use their own persistent partition, have no preload bridge, and deny optional browser permissions by default.
-- Account labels and theme are stored locally in the current Windows user's app data folder.
-- No AZWA cloud backend is used.
-- This build does not read token usage, chat contents, account identity, or login status.
+- Muse opens directly at https://muse.ai/ inside AZWA CANVAS.
+- AZWA does not ask for Muse passwords in its own forms and does not copy cookies or auth tokens to settings.
+- Account names and theme are saved locally in the current Windows user's application data folder.
+- Each account has its own persistent session partition.
+- Renderer uses context isolation and sandboxing; embedded Muse views do not receive the AZWA preload bridge.
+- No AZWA cloud backend receives private account data.
+- Run the portable executable only if permitted by workplace IT policy.
 
-## Use
+## Test checklist
 
-1. Download the portable Windows EXE from the GitHub Actions artifact.
-2. Run it only if permitted by workplace IT policy.
-3. Choose Account 01 and click Buka Muse di AZWA.
-4. Sign in directly on the Muse page inside AZWA CANVAS.
-5. Switch to Account 02 and sign in separately. Use a distinct test login if you want to verify different account identities.
-6. Return to Account 01 and confirm its session remains separate.
+1. Open Panic and sign in directly on the Muse page inside AZWA.
+2. Click Kero in the always-visible sidebar and sign in separately.
+3. Switch back to Panic and confirm its Muse session is distinct.
+4. Check that the workspace timer remains visible when switching between accounts.
+5. Restart AZWA and confirm that each account's independent persistent session remains available.
 
-The first build may show a Windows SmartScreen / unknown publisher warning because it is not code-signed. Do not bypass any company security control; ask IT to approve the file or checksum first if required.
+Token usage, verified login detection, Media Downloader, Broadcast, Approval, Skill transfer, and backup are not enabled in this PC build.
 
-## Current limitations
+## License and upstream
 
-- No token meter; only real supported Muse usage data can be shown.
-- No downloader yet; download handling must be checked against Muse-supported download behavior.
-- No broadcast, approval, skill transfer, or monitor integration yet.
-- No session status is marked as verified until manual isolation testing passes.
-- OAuth / OTP popups may open in a separate app window but use the same account partition.
-- The portable executable is unsigned.
-
-## Build locally (not needed on the office PC)
-
-Requires Node.js 22+ on a development machine.
-
-    npm install
-    npm run dist:win
-
-The GitHub Actions workflow builds the Windows portable executable in the cloud.
+Upstream source: https://github.com/yonschpnks/ruang-muse, release v1.3.1. Preserve upstream copyright and GPL-3.0 notices. Third-party components retain their respective licenses.
