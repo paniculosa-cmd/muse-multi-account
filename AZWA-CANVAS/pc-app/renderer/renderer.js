@@ -8,6 +8,9 @@ let accountId = null;
 let tab = 'workspace';
 let sessionStats = { activeId: null, accounts: [] };
 let logs = [];
+let unifiedChats = [];
+let unifiedFilter = 'all';
+let fullWorkspace = false;
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -137,6 +140,7 @@ function renderAll() {
   renderRows();
   renderUsage();
   renderLogs();
+  renderUnifiedChats();
   if (page === 'monitor') renderMonitor();
 }
 function measureView() {
@@ -144,10 +148,100 @@ function measureView() {
   const rect = $('museHost').getBoundingClientRect();
   window.azwa.setViewBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
 }
+function setFullWorkspace(enabled) {
+  fullWorkspace = !!enabled;
+  document.body.classList.toggle('workspace-full', fullWorkspace);
+  $('fullToggle').textContent = fullWorkspace ? '↙ Normal' : '⛶ Penuh';
+  $('fullToggle').title = fullWorkspace ? 'Kembali ke tampilan normal' : 'Perbesar ruang Muse';
+  requestAnimationFrame(() => requestAnimationFrame(measureView));
+}
+function renderUnifiedChats() {
+  const filter = $('unifiedFilter');
+  if (!filter) return;
+  const currentValue = unifiedFilter;
+  filter.innerHTML = '<option value="all">Semua akun</option>' +
+    state.accounts.map(item => '<option value="' + esc(item.id) + '">' + esc(item.name) + '</option>').join('');
+  filter.value = state.accounts.some(item => item.id === currentValue) ? currentValue : 'all';
+  unifiedFilter = filter.value;
+  const search = ($('unifiedSearch')?.value || '').trim().toLowerCase();
+  const entries = unifiedChats.flatMap(group => (group.chats || []).map(chat => ({
+    accountId: group.accountId,
+    accountName: group.accountName,
+    state: group.state,
+    title: chat.title,
+    url: chat.url,
+    kind: chat.kind
+  }))).filter(item =>
+    (unifiedFilter === 'all' || item.accountId === unifiedFilter) &&
+    (!search || (item.title + ' ' + item.accountName).toLowerCase().includes(search))
+  );
+  $('unifiedCount').textContent = entries.length + ' percakapan';
+  if (!entries.length) {
+    const opened = unifiedChats.some(group => group.state === 'ready');
+    $('unifiedList').innerHTML = '<div class="empty-state"><div class="symbol">▤</div><h2>' +
+      (opened ? 'Belum ada side chat yang ditemukan' : 'Buka akun Muse terlebih dahulu') +
+      '</h2><p>' + (opened
+        ? 'Main Chat akun yang terbuka akan muncul di sini. Jika side chat tidak terdeteksi, buka percakapan langsung dari workspace akun.'
+        : 'Buka Panic dan Kero dari sidebar minimal satu kali, lalu tekan Perbarui daftar. Inbox akan menggabungkan percakapan yang bisa dikenali dari sesi tersebut.') +
+      '</p></div>';
+    return;
+  }
+  $('unifiedList').innerHTML = entries.map(item =>
+    '<button class="unified-chat-row" data-unified-account="' + esc(item.accountId) +
+    '" data-unified-url="' + esc(item.url) + '"><span class="unified-chat-icon">▤</span>' +
+    '<span class="unified-chat-copy"><b>' + esc(item.title) + '</b><small>' +
+    esc(item.accountName) + ' · ' + (item.kind === 'main' ? 'Main Chat' : 'Percakapan') +
+    '</small></span><span class="unified-open">Buka →</span></button>'
+  ).join('');
+  document.querySelectorAll('[data-unified-account]').forEach(button => {
+    button.onclick = () => openUnifiedChat(button.dataset.unifiedAccount, button.dataset.unifiedUrl);
+  });
+}
+async function refreshUnifiedChats() {
+  const button = $('refreshUnified');
+  button.disabled = true;
+  button.textContent = 'Memindai…';
+  try {
+    unifiedChats = await window.azwa.getUnifiedChats();
+    renderUnifiedChats();
+    const count = unifiedChats.reduce((total, group) => total + (group.chats?.length || 0), 0);
+    addLog('Memperbarui Chat Gabungan: ' + count + ' item dari ' + unifiedChats.length + ' akun.');
+  } catch (error) {
+    $('unifiedCount').textContent = 'Gagal memuat';
+    $('unifiedList').innerHTML = '<div class="empty-state"><h2>Daftar chat gagal dimuat</h2><p>' + esc(error.message) + '</p></div>';
+  } finally {
+    button.disabled = false;
+    button.textContent = '↻ Perbarui daftar';
+  }
+}
+async function openUnifiedChat(id, url) {
+  const item = state.accounts.find(account => account.id === id);
+  if (!item) return;
+  accountId = id;
+  tab = 'workspace';
+  $('number').textContent = String(state.accounts.indexOf(item) + 1).padStart(2, '0');
+  $('accountTitle').textContent = item.name;
+  $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
+  $('placeholderName').textContent = item.name;
+  $('workTitle').textContent = item.name + ' · Muse Workspace';
+  showTab('workspace');
+  setFullWorkspace(true);
+  setPage('account');
+  $('pageStatus').textContent = 'Membuka percakapan…';
+  try {
+    await window.azwa.openChat(id, url);
+    await refreshSessionStats();
+    $('accountState').textContent = 'Percakapan dibuka · login belum diverifikasi';
+    $('placeholder').classList.add('hidden');
+    addLog('Membuka percakapan ' + item.name + ' dari Chat Gabungan.');
+  } catch (error) {
+    $('pageStatus').textContent = 'Gagal membuka percakapan: ' + error.message;
+  }
+}
 function pageLabel(next) {
   return next === 'account' ? (currentAccount()?.name || 'Workspace') :
     ({ dashboard: 'Dashboard', accounts: 'Accounts', monitor: 'Monitor',
-       activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
+       'unified-chat': 'Chat Gabungan', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
        settings: 'Settings' }[next] || next);
 }
 function setPage(next) {
@@ -158,8 +252,12 @@ function setPage(next) {
     button.classList.toggle('active', button.dataset.page === next)
   );
   $('crumb').textContent = pageLabel(next);
-  if (next !== 'account') window.azwa.hideMuse();
+  if (next !== 'account') {
+    setFullWorkspace(false);
+    window.azwa.hideMuse();
+  }
   if (next === 'account') requestAnimationFrame(measureView);
+  if (next === 'unified-chat') renderUnifiedChats();
   if (next === 'monitor') renderMonitor();
   renderSidebar();
 }
@@ -173,7 +271,10 @@ function showTab(which) {
   $('accountSettings').classList.toggle('hidden', which !== 'settings');
   if (which === 'settings') $('singleName').value = currentAccount()?.name || '';
   if (which === 'workspace') requestAnimationFrame(measureView);
-  else window.azwa.hideMuse();
+  else {
+    setFullWorkspace(false);
+    window.azwa.hideMuse();
+  }
 }
 async function openAccount(id) {
   const item = state.accounts.find(account => account.id === id);
@@ -282,6 +383,13 @@ $('saveSingle').onclick = async () => {
 };
 $('openMuse').onclick = () => openAccount(accountId);
 $('openMuse2').onclick = () => openAccount(accountId);
+$('fullToggle').onclick = () => setFullWorkspace(!fullWorkspace);
+$('refreshUnified').onclick = refreshUnifiedChats;
+$('unifiedSearch').addEventListener('input', renderUnifiedChats);
+$('unifiedFilter').addEventListener('change', event => {
+  unifiedFilter = event.target.value;
+  renderUnifiedChats();
+});
 $('refreshTokenData').onclick = async () => {
   const button = $('refreshTokenData');
   button.disabled = true;
