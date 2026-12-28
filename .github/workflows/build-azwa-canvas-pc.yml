@@ -31,6 +31,7 @@ jobs:
           node --check main.cjs
           node --check preload.cjs
           node --check renderer/renderer.js
+          node --check renderer/muse-bridge.js
 
       - name: Build portable Windows executable
         working-directory: AZWA-CANVAS/pc-app
