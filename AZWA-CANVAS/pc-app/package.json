@@ -1,0 +1,27 @@
+{
+  "name": "azwa-canvas-pc",
+  "version": "0.3.0",
+  "description": "AZWA CANVAS local-first PC workspace",
+  "main": "main.cjs",
+  "author": "AZWA CANVAS",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "26.18.1"
+  },
+  "build": {
+    "appId": "id.azwacanvas.pc",
+    "productName": "AZWA CANVAS",
+    "directories": { "output": "dist" },
+    "files": ["main.cjs", "preload.cjs", "renderer/**/*", "package.json"],
+    "asar": true,
+    "win": {
+      "target": [{ "target": "portable", "arch": ["x64"] }],
+      "artifactName": "AZWA-CANVAS-PC-${version}-portable.${ext}"
+    }
+  }
+}
