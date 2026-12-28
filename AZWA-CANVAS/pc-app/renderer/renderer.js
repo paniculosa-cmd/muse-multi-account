@@ -9,10 +9,10 @@ const TEAM_ROLE_INFO = {
   'SPV': { rank: 50, work: 'Awasi pelaksanaan, cek kesesuaian brief, dan siapkan hasil final untuk diserahkan.' },
   'Team Leader': { rank: 10, work: 'Ubah brief menjadi arahan, pembagian langkah, standar kualitas, dan panduan untuk anggota berikutnya.' },
   'Copywriter': { rank: 20, work: 'Riset materi, periksa fakta dan sumber, susun struktur, lalu tulis naskah/copy yang siap ditinjau.' },
-  'Desainer Grafis': { rank: 30, work: 'Tinjau brief dan naskah, lalu susun konsep visual, layout, hierarki informasi, dan arahan desain.' },
-  'Video Editor 1': { rank: 40, work: 'Susun rencana video pertama: alur, scene, durasi, visual, transisi, dan kebutuhan aset.' },
-  'Video Editor 2': { rank: 41, work: 'Buat alternatif editing/video kedua, periksa kesinambungan cerita dan kualitas visual/audio.' },
-  'Video Editor 3': { rank: 42, work: 'Lakukan pemeriksaan akhir video, cari kekurangan, dan siapkan daftar koreksi serta output final.' }
+  'Desainer Grafis': { rank: 30, work: 'Tinjau brief dan naskah, lalu buat visual/gambar melalui fitur Muse jika tersedia. Jika tidak, siapkan konsep visual, layout, hierarki informasi, dan prompt desain yang siap digunakan.' },
+  'Video Editor 1': { rank: 40, work: 'Buat/generate video variasi pertama melalui fitur video Muse jika tersedia. Gunakan naskah dan arahan visual dari anggota sebelumnya. Jika fitur tidak tersedia, siapkan prompt video, storyboard, scene, durasi, dan kebutuhan aset; jangan mengaku video telah dibuat.' },
+  'Video Editor 2': { rank: 41, work: 'Buat/generate alternatif video kedua melalui fitur video Muse jika tersedia. Berikan gaya atau susunan scene berbeda dari video pertama. Jika fitur tidak tersedia, siapkan prompt dan storyboard alternatif; jangan mengaku video telah dibuat.' },
+  'Video Editor 3': { rank: 42, work: 'Buat/generate variasi video ketiga atau lakukan QC final pada hasil video sebelumnya melalui fitur Muse jika tersedia. Jika fitur tidak tersedia, siapkan arahan revisi final; jangan mengaku video telah dibuat.' }
 };
 const defaultState = { owner: 'Admin', theme: 'dark', autoTokenRefresh: true, accounts: [{ id: 'account-01', name: 'Panic', teamRole: 'Bos' }, { id: 'account-02', name: 'Kero', teamRole: 'Wakil Bos' }] };
 let state = clone(defaultState);
