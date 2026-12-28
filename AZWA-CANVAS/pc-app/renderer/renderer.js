@@ -11,6 +11,7 @@ let logs = [];
 let unifiedChats = [];
 let unifiedFilter = 'all';
 let fullWorkspace = false;
+let tokenRefreshInProgress = false;
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -68,7 +69,9 @@ function renderSidebar() {
   });
 }
 function renderCards() {
-  $('cards').innerHTML = state.accounts.map((item, index) => {
+  const root = $('cards');
+  if (!root) return;
+  root.innerHTML = state.accounts.map((item, index) => {
     const stat = statsFor(item.id);
     return '<button class="card" data-card="' + esc(item.id) + '">' +
       '<div class="cardtop"><span class="avatar">' + String(index + 1).padStart(2, '0') +
@@ -429,6 +432,8 @@ $('unifiedFilter').addEventListener('change', event => {
   renderUnifiedChats();
 });
 async function refreshTokenData(accountId = null, silent = false) {
+  if (tokenRefreshInProgress) return;
+  tokenRefreshInProgress = true;
   const button = accountId
     ? document.querySelector('[data-refresh-token="' + CSS.escape(accountId) + '"]')
     : $('refreshTokenData');
@@ -444,13 +449,16 @@ async function refreshTokenData(accountId = null, silent = false) {
       if (target?.token?.available) addLog('Kuota ' + name + ' diperbarui.');
       else if (!silent) alert(target?.tokenCheck?.reason || 'Panel Muse quota belum terbaca. Buka Settings > General > Usage pada akun ini, lalu refresh lagi.');
     } else {
-      addLog('Refresh kuota selesai: ' + updatedCount + ' akun berhasil dibaca.');
-      if (!updatedCount && !silent) alert('Belum ada panel Usage yang terbaca. Buka Muse > Settings > General > Usage pada akun yang ingin diperiksa. AZWA tidak akan mengubah halaman chat secara otomatis.');
+      if (!silent) {
+        addLog('Refresh kuota selesai: ' + updatedCount + ' akun berhasil dibaca.');
+        if (!updatedCount) alert('Belum ada panel Usage yang terbaca. Periksa koneksi akun atau buka Muse > Settings > General > Usage. AZWA tidak akan mengubah halaman chat utama.');
+      }
     }
   } catch (error) {
     if (!silent) alert('Gagal membaca kuota Muse: ' + error.message);
   } finally {
     if (button) { button.disabled = false; button.textContent = oldLabel || (accountId ? '↻' : '↻ Refresh semua'); }
+    tokenRefreshInProgress = false;
   }
 }
 $('refreshTokenData').onclick = () => refreshTokenData(null, false);
