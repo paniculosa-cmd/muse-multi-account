@@ -933,6 +933,9 @@
     if (req.op === "teamResult") {
       if (!job || !job.clicked || req.id !== job.id) return { state: "waiting", response: "" };
       job.touched = Date.now();
+      if (!job.confirmed || !newMessage(job, job.text, job.files)) {
+        return { state: "interrupted", response: "" };
+      }
       const user = last(userSelector);
       if (!user) return { state: "waiting", response: "" };
       const replies = all(document, assistantSelector).filter((node) =>
