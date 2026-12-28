@@ -12,6 +12,7 @@ const views = new Map();
 const openedAt = new Map();
 const statusById = new Map();
 const tokenUsageById = new Map();
+let tokenCacheLoaded = false;
 
 function defaults() {
   return {
@@ -53,6 +54,43 @@ function clean(value) {
 function settingsFile() {
   return path.join(app.getPath('userData'), 'settings.json');
 }
+function tokenFile() {
+  return path.join(app.getPath('userData'), 'token-usage.json');
+}
+function loadTokenCache() {
+  if (tokenCacheLoaded) return;
+  tokenCacheLoaded = true;
+  try {
+    const cached = JSON.parse(fs.readFileSync(tokenFile(), 'utf8'));
+    if (cached && typeof cached === 'object' && !Array.isArray(cached)) {
+      for (const [id, value] of Object.entries(cached)) {
+        if (/^[a-zA-Z0-9_-]{1,40}$/.test(id) && value?.available === true &&
+            typeof value.remainingText === 'string' &&
+            Number.isFinite(value.checkedAt)) {
+          tokenUsageById.set(id, {
+            available: true,
+            remainingText: value.remainingText.slice(0, 80),
+            usedPercent: Number.isFinite(value.usedPercent) ? Math.min(100, Math.max(0, value.usedPercent)) : null,
+            resetText: typeof value.resetText === 'string' ? value.resetText.slice(0, 80) : null,
+            source: 'Muse Settings > General > Usage',
+            checkedAt: value.checkedAt
+          });
+        }
+      }
+    }
+  } catch {}
+}
+function saveTokenCache() {
+  const serializable = {};
+  for (const [id, value] of tokenUsageById.entries()) {
+    if (value?.available === true) serializable[id] = value;
+  }
+  const file = tokenFile();
+  const temporary = file + '.tmp';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(temporary, JSON.stringify(serializable, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(temporary, file);
+}
 function readSettings() {
   try { return clean(JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
   catch { return defaults(); }
@@ -74,6 +112,7 @@ function status(id, state, detail = '') {
   if (win && !win.isDestroyed()) win.webContents.send('muse:status', { id, state, detail, updatedAt: Date.now() });
 }
 function getSessionStats() {
+  loadTokenCache();
   const configured = readSettings().accounts;
   return {
     activeId,
