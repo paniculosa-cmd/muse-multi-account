@@ -114,3 +114,54 @@ body.workspace-full .sidebar{gap:15px}
 @media(max-width:1180px){.quota-grid{grid-template-columns:1fr}.quota-card-body{grid-template-columns:1fr 1fr}}
 @media(max-width:850px){.quota-toolbar{align-items:flex-start;flex-direction:column}.quota-actions{width:100%;justify-content:space-between}.quota-card-body{grid-template-columns:1fr}}
 @media(max-height:780px){.quota-card-head{padding:10px 13px}.quota-card-body{padding:9px;gap:8px}.quota-block{padding:9px 11px}}
+
+/* v0.7: AZWA AI Team command center */
+.command-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.command-composer{padding:18px;margin:10px 0 16px}
+.command-label{display:flex;gap:11px;align-items:center;margin-bottom:13px}
+.command-label b{display:block;font-size:14px}
+.command-label small{display:block;color:var(--muted);font-size:10px}
+.command-icon{width:38px;height:38px;border-radius:12px;background:var(--panel2);color:var(--accent);display:grid;place-items:center;font-size:21px}
+.command-composer textarea{width:100%;resize:vertical;min-height:125px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--text);padding:14px;font:13px/1.65 inherit;outline:none}
+.command-composer textarea:focus{border-color:var(--accent)}
+.composer-foot{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:10px 0 13px}
+.composer-foot span{color:var(--muted);font-size:10px}
+.command-composer .notice{font-size:10px;line-height:1.6}
+.team-plan,.team-run,.team-roles{padding:18px;margin:14px 0}
+.team-participants{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 16px}
+.team-participant{display:flex;align-items:center;gap:8px;padding:8px 11px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);cursor:pointer}
+.team-participant.selected{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 13%,var(--panel2))}
+.team-participant input{accent-color:var(--accent2);width:15px;height:15px}
+.team-participant>span:last-child{display:grid}
+.team-participant b{font-size:11px}
+.team-participant small{font-size:9px;color:var(--muted)}
+.team-role-number,.team-task-order{width:30px;height:30px;flex:none;display:grid;place-items:center;border-radius:9px;background:linear-gradient(135deg,#c9b5ff,#7651d6);color:#28183c;font-size:10px;font-weight:900}
+.team-plan-list{display:grid;gap:9px}
+.team-task-card{display:flex;align-items:flex-start;gap:11px;padding:13px;border:1px solid var(--line);background:var(--panel2);border-radius:13px}
+.team-task-main{min-width:0;flex:1}
+.team-task-title{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.team-task-title b{font-size:12px}.team-task-title span{font-size:10px;color:var(--muted)}
+.team-task-main p{font-size:11px;color:var(--text);line-height:1.55;margin-bottom:6px}
+.team-task-main small{font-size:10px;color:var(--muted)}
+.team-targets{border-top:1px solid var(--line);margin-top:15px;padding-top:12px}
+.team-destination{display:grid;gap:3px;padding:9px 11px;border:1px solid var(--line);border-radius:10px;margin:6px 0;background:var(--panel2)}
+.team-destination b{font-size:11px}.team-destination small{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.team-destination.ready{border-left:3px solid var(--good)}.team-destination.blocked{border-left:3px solid var(--warn)}
+.team-blocked{font-size:11px;color:var(--warn)}
+.team-plan-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:15px;margin-top:13px;border-top:1px solid var(--line)}
+.team-run-status{font-size:11px}
+.team-timeline{display:grid;gap:10px}
+.team-message{border:1px solid var(--line);background:var(--panel2);border-radius:13px;padding:13px}
+.team-message.completed{border-left:3px solid var(--good)}
+.team-message.failed{border-left:3px solid var(--warn)}
+.team-message-meta{display:flex;justify-content:space-between;gap:9px;align-items:center;margin-bottom:7px}
+.team-message-meta b{font-size:11px}.team-message-meta small{color:var(--muted);font-size:9px}
+.team-message-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.65;color:var(--text);max-height:600px;overflow:auto}
+.team-role-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.team-role-tile{display:flex;align-items:center;gap:10px;border:1px solid var(--line);background:var(--panel2);border-radius:11px;padding:9px}
+.team-role-tile>div{display:grid;min-width:0}.team-role-tile b{font-size:11px}.team-role-tile small{font-size:10px;color:var(--muted)}
+.team-account-row .account-row-main{grid-template-columns:minmax(100px,1fr) minmax(140px,180px)}
+.team-account-row .account-row-main input,.team-account-row .account-row-main select{width:100%;min-width:0;border:1px solid var(--line);background:var(--panel2);border-radius:8px;color:var(--text);padding:7px 9px;font-size:11px}
+.team-account-row .account-row-main small{grid-column:1/-1}
+@media(max-width:900px){.team-role-overview{grid-template-columns:1fr}.command-head{align-items:flex-start;flex-direction:column}}
+@media(max-width:650px){.team-account-row .account-row-main{grid-template-columns:1fr}.team-account-row .account-row-main small{grid-column:auto}.team-plan-actions{align-items:flex-start;flex-direction:column}}
