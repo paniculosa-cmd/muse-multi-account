@@ -110,14 +110,19 @@ function renderUsage() {
     const weekLabel = weekUsed === null
       ? 'Belum tersedia'
       : weekUsed + '% used' + (token.weekResetText ? ' · resets ' + token.weekResetText : '');
-    const extraLabel = available && token.additionalTokensRemaining
-      ? token.additionalTokensRemaining
+    const extraLabel = available
+      ? (token.additionalTokensRemaining || 'Tidak ada saldo tambahan yang ditampilkan')
       : 'Belum tersedia';
     const extraUsage = extraUsed === null ? 'Pemakaian —' : extraUsed + '% used';
     const stateLabel = stat.opened ? 'Workspace active' : 'Belum dibuka';
-    const checkReason = !available && stat.tokenCheck?.reason
-      ? stat.tokenCheck.reason
-      : (!available ? 'Buka Muse > Settings > General > Usage untuk membaca kuota.' : '');
+    const checkFailed = !!(stat.tokenCheck?.checkedAt &&
+      (!token?.checkedAt || stat.tokenCheck.checkedAt > token.checkedAt) &&
+      stat.tokenCheck.available === false);
+    const checkReason = checkFailed
+      ? 'Refresh terakhir gagal: ' + (stat.tokenCheck.reason || 'data tidak terbaca')
+      : (!available && stat.tokenCheck?.reason
+        ? stat.tokenCheck.reason
+        : (!available ? 'Menunggu pembacaan kuota Muse.' : ''));
     return '<article class="quota-card">' +
       '<header class="quota-card-head">' +
         '<div class="quota-avatar">' + String(index + 1).padStart(2, '0') + '</div>' +
@@ -141,7 +146,7 @@ function renderUsage() {
         '</section>' +
       '</div>' +
       '<footer class="quota-card-foot"><span>Retrieved ' + esc(checkedAt) + '</span>' +
-        '<span class="quota-foot-status">' + (available ? 'Data Usage terbaca' : esc(checkReason)) + '</span></footer>' +
+        '<span class="quota-foot-status">' + (checkFailed ? esc(checkReason) : (available ? 'Data Usage terbaca' : esc(checkReason))) + '</span></footer>' +
     '</article>';
   }).join('') || '<div class="empty-state"><h2>Belum ada akun</h2><p>Tambahkan akun Muse melalui menu Accounts.</p></div>';
 
