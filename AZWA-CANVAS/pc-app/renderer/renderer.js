@@ -123,7 +123,7 @@ function renderUsage() {
         '<div class="quota-avatar">' + String(index + 1).padStart(2, '0') + '</div>' +
         '<div class="quota-account-title"><h3>' + esc(item.name) + '</h3>' +
           '<div class="quota-status"><span class="status-dot ' + (stat.opened ? 'online' : '') + '"></span>' +
-          esc(stateLabel) + ' <span class="quota-active-time">· Active ' + esc(timer) + '</span></div></div>' +
+          esc(stateLabel) + ' <span class="quota-active-time" data-active-id="' + esc(item.id) + '">· Active ' + esc(timer) + '</span></div></div>' +
         '<button class="quota-refresh" data-refresh-token="' + esc(item.id) + '" title="Refresh kuota akun ini">↻</button>' +
       '</header>' +
       '<div class="quota-card-body">' +
@@ -333,7 +333,7 @@ async function openAccount(id) {
   $('pageStatus').textContent = stat.opened ? 'Mengaktifkan sesi akun…' : 'Membuka sesi akun…';
   try {
     await window.azwa.openAccount(id);
-    await refreshSessionStats();
+    await refreshSessionStats(true);
     $('accountState').textContent = statsFor(id).token?.available
       ? 'Login terkonfirmasi'
       : 'Workspace dibuka · login belum diverifikasi';
@@ -368,12 +368,18 @@ function formatClock() {
     weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
   });
 }
-async function refreshSessionStats() {
+function updateActiveTimers() {
+  document.querySelectorAll('[data-active-id]').forEach(element => {
+    const stat = statsFor(element.dataset.activeId);
+    element.textContent = '· Active ' + durationText(stat.openedAt);
+  });
+}
+async function refreshSessionStats(forceRender = false) {
   try {
     sessionStats = await window.azwa.getSessionStats();
     renderSidebar();
-    renderCards();
-    renderUsage();
+    updateActiveTimers();
+    if (forceRender) renderUsage();
     if (page === 'accounts') renderRows();
     if (page === 'monitor') renderMonitor();
   } catch (error) {
