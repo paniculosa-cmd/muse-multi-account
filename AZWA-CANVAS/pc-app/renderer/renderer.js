@@ -5,8 +5,8 @@ const TEAM_ROLE_DEFAULTS = ['Bos', 'Wakil Bos', 'Manager', 'SPV', 'Team Leader',
 const TEAM_ROLE_INFO = {
   'Bos': { rank: 80, work: 'Quality control final. Periksa hasil Wakil Bos, temukan kekurangan, dan tetapkan revisi akhir.' },
   'Wakil Bos': { rank: 70, work: 'Quality control. Audit hasil kerja, cek kelengkapan dan akurasi, lalu berikan daftar revisi.' },
-  'Manager': { rank: 60, work: 'Rapikan hasil kerja, satukan masukan anggota, dan siapkan ringkasan yang mudah dieksekusi.' },
-  'SPV': { rank: 50, work: 'Awasi pelaksanaan, cek kesesuaian brief, dan siapkan hasil final untuk diserahkan.' },
+  'Manager': { rank: 50, work: 'Rapikan hasil kerja, satukan masukan anggota, dan siapkan ringkasan yang mudah dieksekusi.' },
+  'SPV': { rank: 60, work: 'Awasi pelaksanaan, cek kesesuaian brief, dan siapkan hasil final untuk diserahkan.' },
   'Team Leader': { rank: 10, work: 'Ubah brief menjadi arahan, pembagian langkah, standar kualitas, dan panduan untuk anggota berikutnya.' },
   'Copywriter': { rank: 20, work: 'Riset materi, periksa fakta dan sumber, susun struktur, lalu tulis naskah/copy yang siap ditinjau.' },
   'Desainer Grafis': { rank: 30, work: 'Tinjau brief dan naskah, lalu buat visual/gambar melalui fitur Muse jika tersedia. Jika tidak, siapkan konsep visual, layout, hierarki informasi, dan prompt desain yang siap digunakan.' },
@@ -573,6 +573,11 @@ $('saveNames').onclick = async () => {
     }
   }
   renderTeamRoleOverview();
+  if (teamPlan) {
+    teamPreview = null;
+    $('teamStart').disabled = true;
+    $('teamPlanStatus').textContent = 'Nama atau jabatan berubah. Susun ulang rencana dan periksa tujuan.';
+  }
   addLog('Mengubah nama dan jabatan akun.');
 };
 $('saveSingle').onclick = async () => {
@@ -589,6 +594,11 @@ $('openMuse2').onclick = () => openAccount(accountId);
 $('fullToggle').onclick = () => setFullWorkspace(!fullWorkspace);
 $('teamBrief').addEventListener('input', () => {
   $('teamBriefCount').textContent = $('teamBrief').value.length + ' / 12000';
+  if (teamPlan && $('teamBrief').value.trim() !== teamPlan.brief) {
+    teamPreview = null;
+    $('teamStart').disabled = true;
+    $('teamPlanStatus').textContent = 'Brief berubah. Susun ulang rencana dan periksa tujuan sebelum mengirim.';
+  }
 });
 $('teamBuildPlan').onclick = buildTeamPlan;
 $('teamCheckTargets').onclick = async () => {
