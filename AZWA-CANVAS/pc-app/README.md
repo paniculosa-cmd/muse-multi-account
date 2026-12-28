@@ -11,9 +11,9 @@ Windows portable workspace derived from Ruang Muse under GPL-3.0.
 - Each profile uses a stable, distinct persistent Electron session partition.
 - Existing first and second profile partitions from the prior desktop preview are preserved for upgrade compatibility.
 - Dashboard shows elapsed workspace duration since the account was first opened during the current app run.
-- Dashboard includes a per-account token usage panel. Press Refresh token after opening Muse Menu > Settings > General > Usage in each account. The app reads only the visible text on that page (remaining token amount, used percentage, and reset information when shown).
+- Dashboard includes a per-account token usage panel. Press Refresh token after opening Muse Menu > Settings > General > Usage in each account. The app reads only the visible text on that page (remaining token amount, used percentage, and reset information when shown). The last successful Usage reading is cached locally in token-usage.json; only those usage numbers and the timestamp are stored.
 - Token bars represent the displayed percentage used. If Muse does not show the value, AZWA leaves it unavailable rather than estimating.
-- An account is counted as login-verified only after its Muse Usage screen yields real usage information. A page finishing load is not proof of authentication.
+- An account is shown as Usage-read / login last verified only after its Muse Usage screen yields real usage information. The display includes the last-read time; it is not a live login heartbeat. A page finishing load is not proof of authentication.
 
 ## Privacy and security
 
