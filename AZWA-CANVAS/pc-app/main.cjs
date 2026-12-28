@@ -300,9 +300,12 @@ function teamEvent(jobId, data) {
 }
 function agentPrompt(job, agent, previous) {
   const role = agent.teamRole || 'Anggota Tim';
-  const handoff = previous.map(item =>
-    '\n\nHASIL KERJA ANGGOTA SEBELUMNYA — ' + item.teamRole + ' (' + item.accountName + '):\n' + item.response
+  const handoffFull = previous.map(item =>
+    '\\n\\nHASIL KERJA ANGGOTA SEBELUMNYA — ' + item.teamRole + ' (' + item.accountName + '):\\n' + item.response
   ).join('');
+  const handoff = handoffFull.length > 18000
+    ? handoffFull.slice(0, 18000) + '\\n[Ringkasan serah-terima dipotong agar prompt tetap terkendali.]'
+    : handoffFull;
   return [
     'KAMU ADALAH ' + role.toUpperCase() + ' di tim AZWA CANVAS.',
     'Kerjakan hanya tanggung jawab khusus yang diberikan pada pesan ini. Jangan mengambil alih tugas anggota lain.',
