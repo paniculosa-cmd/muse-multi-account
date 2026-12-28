@@ -73,3 +73,44 @@ body.workspace-full .page#p-account{padding-bottom:0}
 body.workspace-full .sidebar{gap:15px}
 @media(max-width:1100px){.unified-layout{grid-template-columns:1fr}.unified-info{display:none}}
 @media(max-width:780px){.unified-toolbar{flex-wrap:wrap}.unified-toolbar input{flex-basis:100%}.unified-toolbar select{flex:1}}
+
+/* v0.6: account quota-monitor cards */
+.dashboard-summary{display:flex;flex-wrap:wrap;gap:9px;margin:8px 0 20px}
+.summary-chip{min-width:130px;display:flex;align-items:baseline;gap:8px;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:11px}
+.summary-chip b{font-size:14px}.summary-chip small{font-size:10px;color:var(--muted)}
+.quota-section{margin:8px 0 20px}
+.quota-toolbar{display:flex;align-items:center;justify-content:space-between;gap:15px;margin:8px 0 13px}
+.quota-toolbar h2{font-size:17px;margin:0 0 3px}.quota-toolbar p{font-size:11px}
+.quota-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.auto-refresh-toggle{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:11px;white-space:nowrap}
+.auto-refresh-toggle input{accent-color:var(--accent2);width:15px;height:15px}
+.quota-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:stretch}
+.quota-card{min-width:0;overflow:hidden;background:var(--panel);border:1px solid var(--line);border-radius:17px;box-shadow:0 4px 16px #0000000a}
+.quota-card-head{display:flex;align-items:center;gap:11px;padding:15px 16px 13px;border-bottom:1px solid var(--line);background:linear-gradient(110deg,var(--panel2),var(--panel))}
+.quota-avatar{width:43px;height:43px;flex:none;border-radius:50%;display:grid;place-items:center;background:linear-gradient(135deg,#d7caff,#8662e5);color:#291948;font-weight:900;font-size:13px}
+.quota-account-title{min-width:0;flex:1}
+.quota-account-title h3{font-size:16px;margin:0 0 3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quota-status{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:10px}
+.status-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn)}
+.status-dot.online{background:var(--good);box-shadow:0 0 0 3px color-mix(in srgb,var(--good) 15%,transparent)}
+.quota-active-time{font-variant-numeric:tabular-nums}
+.quota-refresh{width:34px;height:34px;flex:none;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--accent);font-size:19px}
+.quota-refresh:hover{background:var(--panel3)}.quota-refresh:disabled{opacity:.5;cursor:wait}
+.quota-card-body{padding:12px;display:grid;gap:10px}
+.quota-block{padding:12px 13px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;min-width:0}
+.quota-block-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:11px}
+.quota-block-head b{font-size:11px}.quota-block-head span{font-size:10px;color:var(--muted);white-space:nowrap}
+.quota-line{display:flex;justify-content:space-between;align-items:center;gap:9px;font-size:11px}
+.quota-line span{color:var(--muted)}.quota-line b{font-size:11px;text-align:right}
+.quota-track{height:8px;overflow:hidden;border-radius:10px;background:var(--panel3);margin:7px 0 6px}
+.quota-progress{height:100%;border-radius:10px;transition:width .25s ease}
+.quota-progress.weekly{background:linear-gradient(90deg,#2e75e8,#65a9ff)}
+.quota-progress.additional{background:linear-gradient(90deg,#20a77b,#77d9ae)}
+.muted-line{font-size:10px}.muted-line small{color:var(--muted)}
+.additional-balance{font-size:15px;font-weight:800;letter-spacing:.1px;margin:3px 0 10px;color:var(--text)}
+.quota-card-foot{display:flex;justify-content:space-between;gap:10px;padding:10px 15px;border-top:1px solid var(--line);font-size:9px;color:var(--muted)}
+.quota-foot-status{max-width:65%;text-align:right;overflow-wrap:anywhere}
+.quota-note{margin-top:12px;font-size:10px;line-height:1.65}
+@media(max-width:1180px){.quota-grid{grid-template-columns:1fr}.quota-card-body{grid-template-columns:1fr 1fr}}
+@media(max-width:850px){.quota-toolbar{align-items:flex-start;flex-direction:column}.quota-actions{width:100%;justify-content:space-between}.quota-card-body{grid-template-columns:1fr}}
+@media(max-height:780px){.quota-card-head{padding:10px 13px}.quota-card-body{padding:9px;gap:8px}.quota-block{padding:9px 11px}}
