@@ -1,5 +1,25 @@
 # AZWA CANVAS AI Team — Command Center Specification
 
+## Implementation status — PC v0.7.0 source
+
+The initial desktop implementation is now present in `AZWA-CANVAS/pc-app`:
+- The old Chat Gabungan inbox page is replaced by Ruang Komando.
+- Account roles are stored separately from editable account display names, with the requested ten default roles.
+- The planner detects explicit account number, configured account name, or role mentions, including shorthand number lists such as "akun 8, 9, 10".
+- The sample 05 -> 06 -> 07 plan has been checked locally against the requested example.
+- Unmentioned accounts are excluded. Accounts not yet configured are reported instead of being silently created.
+- The user can remove selected agents before preview.
+- Preview checks the Muse session and composer/thread for every selected account. It blocks on missing login, unclear destination, drafts/attachments, and pending approvals.
+- Start requires explicit confirmation. Every message uses a distinct persistent account partition and the audited upstream bridge handshake.
+- Each account's exact thread is bound to the preview; a changed destination stops the job.
+- Jobs are sequential, previous agent responses are handed to the next selected agent, and responses are collected only when they match the dispatched prompt.
+- Stop prevents later stages. An already-sent stage is allowed to finish; an uncertain send is not automatically retried.
+- Team messages/results are shown in a local, in-memory timeline and are not persisted to the AZWA activity log.
+
+**Validation boundary:** JavaScript syntax and planner behavior have been checked in source. The desktop app has not yet been built and tested live against the user's current Muse sessions. Before using it for consequential work, build v0.7.0 and test one selected account, then the sample 05 -> 06 -> 07 flow. Muse's current DOM selectors may cause a safe preflight/send/result failure; do not treat source completion as runtime proof.
+
+---
+
 ## Product correction
 
 The previous "Chat Gabungan" inbox concept is not the desired feature. Replace it with an **AI Team Command Center** (Ruang Komando): the user gives one instruction and selected Muse accounts act as role-based team members. The user is the director/boss.
