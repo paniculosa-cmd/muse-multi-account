@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
   getUnifiedChats: () => ipcRenderer.invoke('muse:unified-chats'),
   openChat: (accountId, url) => ipcRenderer.invoke('muse:open-chat', { accountId, url }),
-  refreshTokenData: () => ipcRenderer.invoke('muse:refresh-token-data'),
+  refreshTokenData: accountId => ipcRenderer.invoke('muse:refresh-token-data', accountId || null),
   openAccount: id => ipcRenderer.invoke('muse:open-account', id),
   hideMuse: () => ipcRenderer.invoke('muse:hide'),
   setViewBounds: rect => ipcRenderer.send('muse:set-bounds', rect),
