@@ -1,0 +1,423 @@
+.shield {
+  position: relative;
+}
+.badge {
+  font-weight: 680;
+  font-size: 11px;
+  color: white;
+  background: var(--accent);
+  min-width: 19px;
+  padding: 0 5px;
+  line-height: 19px;
+  border-radius: 10px;
+  margin-left: auto;
+}
+.shield .badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+nav button {
+  height: 40px;
+}
+.card .summary {
+  min-width: 0;
+}
+.grid .details {
+  margin: 16px 0 10px;
+}
+.list .summary {
+  width: 30%;
+}
+.list .summary .details {
+  width: 100%;
+}
+.task-line {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  min-width: 0;
+}
+.grid .task-line {
+  margin-bottom: 15px;
+}
+.task-line span,
+.batch b,
+.event b,
+header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-line i {
+  display: block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.waiting,
+.review {
+  color: #a35c07;
+}
+.dark .waiting,
+.dark .review {
+  color: #ffc785;
+}
+.working,
+.transfer,
+.auto,
+.confirmed {
+  color: var(--purple);
+}
+.done {
+  color: var(--green);
+}
+.failed {
+  color: var(--red);
+}
+.workbox,
+.timeline,
+.history {
+  margin-bottom: 16px;
+}
+.workbox {
+  padding: 19px;
+}
+.workbox h3,
+.workbox p,
+.review,
+.timeline,
+.linked,
+.batch small {
+  overflow-wrap: anywhere;
+}
+.workbox p,
+.linked {
+  margin: 10px 0 13px;
+}
+.workbox small,
+.review {
+  line-height: 1.55;
+}
+.workbox .room-link {
+  margin: 12px 0 0;
+  width: 100%;
+  padding: 12px;
+}
+.workbox .room-link + .room-link {
+  margin-top: 8px;
+}
+.workbox .room-link:last-of-type {
+  margin-bottom: 12px;
+}
+.workbox .room-link .identity {
+  min-width: 0;
+}
+.between,
+.bars,
+.event {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.between h3 {
+  font-size: 16px;
+}
+.between .soft {
+  font-size: 12.5px;
+  padding-inline: 12px;
+}
+.rule,
+.pick-all {
+  padding-block: 13px;
+  margin: 0;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+.rule input,
+.pick-all input {
+  margin: 0;
+}
+.rule:has(input:disabled) {
+  color: var(--muted);
+}
+.pick-all {
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  padding-inline: 10px;
+  color: var(--purple);
+}
+.choices label {
+  min-width: 0;
+}
+.choices .identity {
+  flex: 1;
+}
+.choices .identity small {
+  font-size: 12px;
+}
+.choices label input {
+  margin-top: 0;
+}
+.history summary {
+  cursor: pointer;
+  color: var(--purple);
+  padding: 10px;
+  font-weight: 600;
+}
+.history .title {
+  display: none;
+}
+.history .request:first-of-type {
+  margin-top: 12px;
+}
+.workbox .full,
+.skill .full,
+#transfer .full {
+  margin-top: 12px;
+}
+#broadcast textarea {
+  min-height: 130px;
+  margin-bottom: 0;
+}
+#broadcast label:first-child {
+  margin-bottom: 10px;
+}
+#broadcast .file-list {
+  font-size: 12.5px;
+  margin-bottom: 18px;
+}
+#broadcast .error,
+#transfer .error {
+  margin: 8px 0;
+}
+#resultsBatch:not(:empty) {
+  margin-top: 16px;
+}
+.batch span {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+.batch b {
+  display: block;
+}
+.review {
+  max-height: 32dvh;
+  overflow: auto;
+  white-space: pre-wrap;
+  border-radius: 12px;
+  background: var(--bg);
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.confirm .primary {
+  width: auto;
+}
+.workbox select,
+dialog select,
+#skillOwner {
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  padding: 0 26px 0 10px;
+}
+dialog select,
+.filters select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+#transfer h3 {
+  overflow-wrap: anywhere;
+  margin-bottom: 8px;
+}
+#transfer .choices {
+  max-height: 30dvh;
+  overflow: auto;
+}
+.import-skill {
+  margin-bottom: 16px;
+}
+.skill .linked {
+  font-size: 12px;
+}
+.skill .full {
+  margin-top: 3px;
+}
+.totals {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  background: var(--soft);
+  border-color: transparent;
+  flex-wrap: wrap;
+}
+.totals strong {
+  display: block;
+  font-size: 33px;
+  color: var(--purple);
+  font-weight: 710;
+  letter-spacing: -0.05em;
+}
+.totals select {
+  flex: 1;
+  max-width: 300px;
+  min-width: 135px;
+}
+.subhead {
+  margin: 20px 0 14px;
+}
+.chart {
+  margin: 0;
+}
+.chart .between > small {
+  flex: none;
+  font-size: 11px;
+}
+.bars {
+  margin-top: 20px;
+  gap: 3px;
+}
+.bars > div {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  color: var(--purple);
+}
+.bars svg {
+  width: 100%;
+  max-width: 25px;
+  height: 80px;
+}
+.bars small {
+  font-size: 11px;
+}
+.bars .now small,
+.bars .now b {
+  color: var(--purple);
+  font-weight: 700;
+}
+.bars > div:not(.now) svg {
+  opacity: 0.66;
+}
+.event {
+  align-items: flex-start;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.event:first-child {
+  padding-top: 0;
+}
+.event:last-child {
+  padding-bottom: 0;
+  border: 0;
+}
+.event > div {
+  flex: 1;
+  min-width: 0;
+}
+.event small {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.event p,
+.event strong {
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+.filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.filters label {
+  min-width: 0;
+  font-size: 13px;
+  margin: 0;
+}
+.filters input[type="date"] {
+  display: block;
+  min-width: 0;
+  height: 39px;
+  appearance: none;
+}
+@media (max-width: 950px) {
+  .list .summary {
+    width: 100%;
+  }
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 500px) {
+  .workbox,
+  .timeline {
+    padding: 15px;
+  }
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filters .soft {
+    margin-top: 2px;
+  }
+  .workbox .between {
+    gap: 7px;
+  }
+  .chart .identity small {
+    display: none;
+  }
+  .settings-link button {
+    white-space: normal;
+    min-height: 44px;
+    height: auto;
+    width: 100%;
+  }
+  .shield .badge {
+    right: 0;
+  }
+  .brand {
+    padding-inline: 18px;
+  }
+  .side-scroll {
+    min-height: 0;
+  }
+}
+@media (max-width: 360px) {
+  .workbox .between h3 {
+    font-size: 14px;
+  }
+  .between .soft {
+    font-size: 12px;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  .review {
+    font-size: 13px;
+  }
+  .workbox .room-link {
+    padding: 10px 7px;
+  }
+  .bars small {
+    font-size: 10px;
+  }
+  .workbox .room-link .identity b {
+    font-size: 13px;
+  }
+}
+#skillOwner {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}

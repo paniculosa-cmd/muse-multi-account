@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="id.ruangmuse.hub.test">
+<application android:label="Ruang Muse — Uji"/>
+<instrumentation android:name=".SessionTest" android:targetPackage="id.ruangmuse.hub"/>
+</manifest>
