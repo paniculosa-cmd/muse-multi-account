@@ -324,7 +324,9 @@ function agentPrompt(job, agent, previous) {
   ].join('\n');
 }
 async function sendTeamMessage(job, agent, prompt) {
+  if (job.stopRequested) throw new Error('Dihentikan oleh bos sebelum tahap ini dikirim.');
   const target = await inspectTeamAccount(agent.accountId, job.id);
+  if (job.stopRequested) throw new Error('Dihentikan oleh bos sebelum tugas dikirim.');
   if ((agent.expectedThread && target.thread !== agent.expectedThread) ||
       (agent.expectedAccountLabel && target.account !== agent.expectedAccountLabel)) {
     throw new Error('Tujuan percakapan berubah setelah preview. Periksa kembali akun dan thread sebelum membuat job baru.');
@@ -340,6 +342,10 @@ async function sendTeamMessage(job, agent, prompt) {
   if (result !== 'ok') throw new Error('Teks tugas tidak dapat disiapkan: ' + String(result));
   let clicked = false;
   for (let attempt = 0; attempt < 30; attempt++) {
+    if (job.stopRequested) {
+      await callTeamMuse(agent.accountId, view, { op: 'clear', id: deliveryId, force: true });
+      throw new Error('Dihentikan oleh bos sebelum tombol kirim ditekan.');
+    }
     result = await callTeamMuse(agent.accountId, view, { op: 'send', id: deliveryId });
     if (result === 'clicked') { clicked = true; break; }
     if (result === 'wait') { await delay(650); continue; }
@@ -360,7 +366,6 @@ async function sendTeamMessage(job, agent, prompt) {
   let lastResponse = '';
   let stableCount = 0;
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (job.stopRequested) throw new Error('Dihentikan oleh bos. Tahap berikutnya tidak dijalankan.');
     await delay(2500);
     result = await callTeamMuse(agent.accountId, view, { op: 'teamResult', id: deliveryId });
     if (result && typeof result === 'object' && result.response) {
