@@ -270,8 +270,10 @@ function showTab(which) {
   $('accountActivity').classList.toggle('hidden', which !== 'activity');
   $('accountSettings').classList.toggle('hidden', which !== 'settings');
   if (which === 'settings') $('singleName').value = currentAccount()?.name || '';
-  if (which === 'workspace') requestAnimationFrame(measureView);
-  else {
+  if (which === 'workspace') {
+    setFullWorkspace(true);
+    requestAnimationFrame(measureView);
+  } else {
     setFullWorkspace(false);
     window.azwa.hideMuse();
   }
@@ -287,6 +289,7 @@ async function openAccount(id) {
   $('placeholderName').textContent = item.name;
   $('workTitle').textContent = item.name + ' · Muse Workspace';
   showTab('workspace');
+  setFullWorkspace(true);
   setPage('account');
   const stat = statsFor(id);
   $('pageStatus').textContent = stat.opened ? 'Mengaktifkan sesi akun…' : 'Membuka sesi akun…';
