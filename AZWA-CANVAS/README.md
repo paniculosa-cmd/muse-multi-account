@@ -2,32 +2,36 @@
 
 Personal AI workspace based on the GPL-3.0-licensed Ruang Muse project.
 
-## Development direction
+## Product direction
 
-- Android is the primary device.
-- PC is accessed through Chrome without installing software.
-- Hybrid desktop dashboard with separate workspaces.
-- Ten independent Muse account profiles are a target; session isolation must be verified on each platform before enabling real login.
+- Android is the primary long-term device.
+- PC is the first preview target and must work in Chrome without installing desktop software.
+- Hybrid desktop dashboard with ten named account workspaces.
+- Each Muse account must have an independent authentication session. Ten ordinary tabs in one Chrome profile are **not** considered isolated sessions.
+- PC account access will use separate Chrome profiles created through Chrome's own UI, if the company policy permits it. The dashboard will not read, copy, or export Chrome cookies.
+- Android will use supported Android WebView profile isolation, subject to device/WebView capability checks.
 - No cloud service stores Muse passwords, cookies, or authentication tokens.
-- Token usage must come from an actual Muse-supported data source; never fabricate estimates.
+- Token usage must come from a real, supported Muse data source; never fabricate estimates.
 - Media downloads must use supported, user-authorized download flows.
 
-## Upstream
+## Privacy defaults
 
-- Project: https://github.com/yonschpnks/ruang-muse
-- Upstream release: v1.3.1
-- License: GNU GPL v3.0
-- Upstream source is the basis for this derivative work. Preserve all required copyright and license notices.
-- Third-party assets retain their own licenses.
+- Local-first: credentials and sessions remain in the browser/WebView profile managed by the platform.
+- AZWA CANVAS must never ask users to type Muse passwords into its own forms.
+- No third-party backend for credentials, cookies, session tokens, or private chat contents.
+- Backup files containing sensitive data must be encrypted, user-initiated, and accompanied by a clear warning that losing the password makes recovery impossible.
+- Activity logs should avoid storing message contents by default.
 
-## Privacy and security principles
+## Upstream and license
 
-- Credentials remain in platform-managed local storage/session profiles.
-- Never collect Muse passwords in AZWA CANVAS forms.
-- Do not send session cookies or authentication tokens to a third-party backend.
-- Backup exports must be encrypted and require an explicit user action.
-- Do not claim account isolation until independent-session tests pass.
+- Upstream: https://github.com/yonschpnks/ruang-muse
+- Upstream version: v1.3.1
+- License: GNU GPL version 3.0 (GPL-3.0)
+- This project must preserve upstream copyright notices and provide the corresponding source code when distributing covered derivative binaries.
+- Third-party assets retain their individual licenses.
 
 ## Current milestone
 
-Repository bootstrap and architecture notes. No Muse login integration is active yet.
+- PC preview has been opened successfully by the user from a local HTML file in Chrome.
+- The preview is UI-only; Muse login, independent sessions, token usage, and download integration are not enabled.
+- Development branch: `azwa-canvas/development`.
