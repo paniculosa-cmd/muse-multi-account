@@ -53,7 +53,7 @@ function renderSidebar() {
   $('sidebarCount').textContent = state.accounts.length + '/10';
   $('sidebarAccounts').innerHTML = state.accounts.map((item, index) => {
     const stat = statsFor(item.id);
-    const status = stat.opened ? 'Workspace dibuka' : 'Belum dibuka';
+    const status = stat.token?.available ? 'Login terkonfirmasi' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka');
     return '<button class="account-nav-item ' + (page === 'account' && accountId === item.id ? 'active' : '') +
       '" data-switch="' + esc(item.id) + '"><span class="mini-avatar">' +
       String(index + 1).padStart(2, '0') + '</span><span class="account-nav-label"><b>' +
@@ -69,7 +69,7 @@ function renderCards() {
     const stat = statsFor(item.id);
     return '<button class="card" data-card="' + esc(item.id) + '">' +
       '<div class="cardtop"><span class="avatar">' + String(index + 1).padStart(2, '0') +
-      '</span><span class="state">' + (stat.opened ? 'Workspace dibuka' : 'Belum dibuka') +
+      '</span><span class="state">' + (stat.token?.available ? 'Login terkonfirmasi' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka')) +
       '</span></div><b>' + esc(item.name) + '</b><small>Profil sesi terpisah</small>' +
       '<div class="cardbottom"><span>' + durationText(stat.openedAt) +
       '</span><em>Pilih →</em></div></button>';
@@ -83,14 +83,24 @@ function renderUsage() {
   $('accountTotal').textContent = state.accounts.length + ' / 10';
   $('openCount').textContent = opened + ' / ' + state.accounts.length;
   $('totalTokens').textContent = '—';
-  $('verifiedCount').textContent = '—';
-  $('tokenSource').textContent = 'Belum ada sumber data token resmi';
+  const verified = sessionStats.accounts.filter(item => item.token?.available === true).length;
+  $('verifiedCount').textContent = verified + ' / ' + state.accounts.length;
+  $('tokenSource').textContent = verified
+    ? 'Data Usage Muse berhasil dibaca'
+    : 'Buka Settings > General > Usage di setiap akun';
   $('usageRows').innerHTML = state.accounts.map(item => {
     const stat = statsFor(item.id);
+    const token = stat.token;
+    const available = token?.available === true;
+    const used = Number.isFinite(token?.usedPercent) ? token.usedPercent : null;
+    const barWidth = used === null ? 0 : Math.min(100, Math.max(0, used));
+    const tokenLabel = available
+      ? 'Sisa: ' + (token.remainingText || '—') + ' · Terpakai: ' + (used === null ? '—' : used + '%')
+      : 'Token: — · buka Settings > General > Usage';
     return '<div class="usage-row"><div class="usage-account"><b>' + esc(item.name) +
-      '</b><small>' + (stat.opened ? 'Workspace dibuka' : 'Belum dibuka') +
-      '</small></div><div class="usage-meter"><div class="usage-track"><div class="usage-fill" style="width:0%"></div></div>' +
-      '<small>Token: — · data Muse belum tersedia</small></div><div class="usage-time">' +
+      '</b><small>' + (available ? 'Login terkonfirmasi melalui Usage' : (stat.opened ? 'Workspace dibuka' : 'Belum dibuka')) +
+      '</small></div><div class="usage-meter"><div class="usage-track"><div class="usage-fill" style="width:' + barWidth + '%"></div></div>' +
+      '<small>' + esc(tokenLabel) + '</small></div><div class="usage-time">' +
       '<b>' + durationText(stat.openedAt) + '</b><small>durasi workspace</small></div></div>';
   }).join('') || '<p class="muted-small">Tambahkan akun untuk mulai.</p>';
 }
@@ -178,7 +188,9 @@ async function openAccount(id) {
   try {
     await window.azwa.openAccount(id);
     await refreshSessionStats();
-    $('accountState').textContent = 'Workspace dibuka · login belum diverifikasi';
+    $('accountState').textContent = statsFor(id).token?.available
+      ? 'Login terkonfirmasi'
+      : 'Workspace dibuka · login belum diverifikasi';
     $('placeholder').classList.add('hidden');
     addLog('Beralih ke akun ' + item.name + '.');
   } catch (error) {
@@ -266,6 +278,25 @@ $('saveSingle').onclick = async () => {
 };
 $('openMuse').onclick = () => openAccount(accountId);
 $('openMuse2').onclick = () => openAccount(accountId);
+$('refreshTokenData').onclick = async () => {
+  const button = $('refreshTokenData');
+  button.disabled = true;
+  button.textContent = 'Membaca Usage…';
+  try {
+    sessionStats = await window.azwa.refreshTokenData();
+    renderAll();
+    const found = sessionStats.accounts.filter(item => item.token?.available === true).length;
+    addLog('Refresh token: data Usage terbaca untuk ' + found + ' dari ' + state.accounts.length + ' akun.');
+    if (!found) {
+      alert('Belum ada angka Usage yang terbaca. Buka akun Panic/Kero satu per satu, masuk ke Menu Muse > Settings > General > Usage, lalu kembali ke Dashboard dan tekan Refresh token.');
+    }
+  } catch (error) {
+    alert('Gagal membaca Usage Muse: ' + error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = '↻ Refresh token';
+  }
+};
 $('goBack').onclick = () => window.azwa.back();
 $('goForward').onclick = () => window.azwa.forward();
 $('reload').onclick = () => window.azwa.reload();
