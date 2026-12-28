@@ -99,7 +99,7 @@ function createView(id) {
   if (views.has(id)) return views.get(id);
   // Keep v0.3's first two profile partitions so an upgrade does not silently
   // discard existing Panic/Kero browser sessions. Newly added profiles get unique partitions.
-  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  const legacySlot = /^account-(\d{2})$/.exec(id);
   const partition = legacySlot
     ? 'persist:azwa-muse-account-' + legacySlot[1]
     : 'persist:azwa-canvas-' + id;
@@ -248,7 +248,7 @@ ipcMain.handle('muse:open-account', (event, id) => {
   activeId = id;
   if (!openedAt.has(id)) openedAt.set(id, Date.now());
   status(id, 'opened', 'Workspace aktif di dalam AZWA CANVAS. Login belum diverifikasi.');
-  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  const legacySlot = /^account-(\d{2})$/.exec(id);
   const partition = legacySlot
     ? 'azwa-muse-account-' + legacySlot[1]
     : 'azwa-canvas-' + id;
