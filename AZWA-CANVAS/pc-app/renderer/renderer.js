@@ -272,7 +272,7 @@ function buildTeamPlanData(brief) {
   const requestedRoles = TEAM_ROLE_DEFAULTS
     .map((role, index) => ({ role, index }))
     .filter(item => item.role === 'Bos'
-      ? /\\b(?:sebagai|role|jabatan)\\s+bos\\b|\\bbos\\s+(?:tolong|bantu|cek|revisi|audit|qc|final)\\b/i.test(normalizedBrief)
+      ? /\\b(?:sebagai|role|jabatan)\\s+bos\\b/i.test(normalizedBrief)
       : normalizedBrief.includes(normalizeText(item.role)))
     .map(item => item.index + 1);
   const missingOrdinals = [...new Set([...requestedOrdinals, ...requestedRoles])]
