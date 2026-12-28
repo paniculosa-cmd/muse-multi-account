@@ -142,14 +142,16 @@ function httpsOnly(raw) {
   try { return new URL(raw).protocol === 'https:'; }
   catch { return false; }
 }
-function createView(id) {
-  if (views.has(id)) return views.get(id);
-  // Keep v0.3's first two profile partitions so an upgrade does not silently
-  // discard existing Panic/Kero browser sessions. Newly added profiles get unique partitions.
-  const legacySlot = /^account-(\d{2})$/.exec(id);
-  const partition = legacySlot
+function partitionForAccount(id) {
+  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  return legacySlot
     ? 'persist:azwa-muse-account-' + legacySlot[1]
     : 'persist:azwa-canvas-' + id;
+}
+
+function createView(id) {
+  if (views.has(id)) return views.get(id);
+  const partition = partitionForAccount(id);
   const accountSession = session.fromPartition(partition);
   accountSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   accountSession.setPermissionCheckHandler(() => false);
@@ -339,63 +341,119 @@ ipcMain.handle('muse:open-chat', async (event, payload) => {
 
 ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
-  const usageScript = `(() => {
-  const text = (document.body?.innerText || '').replace(/\\s+/g, ' ').trim();
-  const lower = text.toLowerCase();
-  const quotaStart = lower.indexOf('muse quota');
-  const additionalStart = lower.indexOf('additional tokens');
-  const hasQuotaPanel = quotaStart >= 0 && additionalStart > quotaStart;
-  if (!hasQuotaPanel) return { available: false, reason: 'Panel Muse quota belum terlihat. Buka Menu > Settings > General > Usage pada akun ini.' };
-  const quotaText = text.slice(quotaStart);
-  const quotaLower = quotaText.toLowerCase();
-  const additionalIndex = quotaLower.indexOf('additional tokens');
-  const weeklyText = quotaText.slice(0, additionalIndex);
-  const additionalText = quotaText.slice(additionalIndex);
-  const planMatch = quotaText.match(/muse quota\\s*[·•-]?\\s*(free plan|power|maximum|free)/i);
-  const weekMatch = weeklyText.match(/week(?:ly)?\\s+([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
-  const resetMatch = weeklyText.match(/resets?\\s+([^·|]{1,60})/i);
-  const additionalRemainingMatch = additionalText.match(/([0-9][0-9,.]*\\s*(?:[KMBT]|million|billion|trillion)?\\s*tokens?\\s*(?:remaining|left))/i);
-  const additionalUsedMatch = additionalText.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
-  if (!weekMatch && !additionalRemainingMatch && !additionalUsedMatch) return { available: false, reason: 'Panel ditemukan, tetapi angka kuota tidak dikenali.' };
-  const number = value => value == null ? null : Number(String(value).replace(',', '.'));
-  return {
-    available: true,
-    planName: planMatch ? planMatch[1] : null,
-    weekUsedPercent: weekMatch ? Math.min(100, Math.max(0, number(weekMatch[1]))) : null,
-    weekResetText: resetMatch ? resetMatch[1].trim() : null,
-    additionalTokensRemaining: additionalRemainingMatch ? additionalRemainingMatch[1].trim() : null,
-    additionalUsedPercent: additionalUsedMatch ? Math.min(100, Math.max(0, number(additionalUsedMatch[1]))) : null,
-    additionalDoesNotExpire: /does not expire|never expires|tidak kedaluwarsa/i.test(additionalText),
-    remainingText: additionalRemainingMatch ? additionalRemainingMatch[1].trim() : null,
-    usedPercent: additionalUsedMatch ? Math.min(100, Math.max(0, number(additionalUsedMatch[1]))) : null,
-    resetText: resetMatch ? resetMatch[1].trim() : null,
-    source: 'Muse Settings > General > Usage',
-    checkedAt: Date.now()
-  };
-})()`;
+  const configured = readSettings().accounts;
   const targets = accountId
-    ? [[accountId, views.get(accountId)]]
-    : Array.from(views.entries());
+    ? configured.filter(item => item.id === accountId)
+    : configured;
+  if (accountId && !targets.length) throw new Error('Akun tidak terdaftar.');
   const updated = [];
-  for (const [id, view] of targets) {
-    if (!view || view.webContents.isDestroyed()) {
-      tokenCheckById.set(id, { checkedAt: Date.now(), available: false, reason: 'Workspace akun belum dibuka.' });
-      continue;
-    }
+  for (const account of targets) {
+    const id = account.id;
+    let checker = null;
     try {
-      const url = new URL(view.webContents.getURL());
-      if (!['https://muse.ai', 'https://www.muse.ai'].includes(url.origin)) {
-        tokenCheckById.set(id, { checkedAt: Date.now(), available: false, reason: 'Halaman akun bukan muse.ai.' });
-        continue;
-      }
-      const result = await view.webContents.executeJavaScript(usageScript, true);
-      tokenCheckById.set(id, { checkedAt: Date.now(), available: result?.available === true, reason: result?.reason || null });
-      if (result && result.available === true) {
+      checker = new BrowserWindow({
+        show: false,
+        skipTaskbar: true,
+        width: 1120,
+        height: 820,
+        autoHideMenuBar: true,
+        webPreferences: {
+          partition: partitionForAccount(id),
+          nodeIntegration: false,
+          contextIsolation: true,
+          sandbox: true,
+          webSecurity: true,
+          allowRunningInsecureContent: false,
+          backgroundThrottling: false
+        }
+      });
+      checker.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      checker.webContents.on('will-navigate', (navEvent, url) => {
+        if (!url.startsWith('https://muse.ai/') && !url.startsWith('https://www.muse.ai/')) navEvent.preventDefault();
+      });
+      await checker.loadURL(MUSE_URL);
+      const result = await checker.webContents.executeJavaScript(`(async () => {
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const norm = value => (value || '').replace(/\\s+/g, ' ').trim();
+  const visible = element => {
+    if (!element || !element.isConnected) return false;
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+  };
+  const controls = () => Array.from(document.querySelectorAll('button,[role=button],a,[aria-label],[title]')).filter(visible);
+  const labelOf = element => norm([element.innerText, element.getAttribute('aria-label'), element.getAttribute('title')].filter(Boolean).join(' ')).toLowerCase();
+  const findAction = labels => controls().find(element => {
+    const label = labelOf(element);
+    return labels.some(candidate => label === candidate || label.startsWith(candidate + ' '));
+  });
+  const clickAndWait = async (labels, timeout = 7000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeout) {
+      const element = findAction(labels);
+      if (element) { element.click(); await sleep(650); return true; }
+      await sleep(250);
+    }
+    return false;
+  };
+  const parseUsage = () => {
+    const text = norm(document.body?.innerText || '');
+    const lower = text.toLowerCase();
+    const additionalIndex = lower.lastIndexOf('additional tokens');
+    if (additionalIndex < 0 || !/(settings|usage)/i.test(text) || !/(week|weekly)/i.test(text)) return null;
+    const before = text.slice(0, additionalIndex);
+    const after = text.slice(additionalIndex);
+    const weekMatch = before.match(/(?:week|weekly limit)[^%]{0,90}?([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i) || before.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
+    const resetMatch = before.match(/(?:weekly limit resets(?: on)?|resets?)\\s+([^.;·|]{1,60})/i);
+    const extraBalance = after.match(/([0-9][0-9,.]*\\s*(?:[KMBT]|million|billion|trillion)?\\s*tokens?\\s*(?:remaining|left))/i);
+    const extraPercent = after.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
+    const planMatch = before.match(/\\b(Free plan|Power plan|Maximum plan|Free|Power|Maximum)\\b/i);
+    if (!weekMatch && !extraBalance && !extraPercent) return null;
+    const asNumber = value => value == null ? null : Number(String(value).replace(',', '.'));
+    return { available: true, planName: planMatch ? planMatch[1] : null,
+      weekUsedPercent: weekMatch ? Math.min(100, Math.max(0, asNumber(weekMatch[1]))) : null,
+      weekResetText: resetMatch ? norm(resetMatch[1]) : null,
+      additionalTokensRemaining: extraBalance ? norm(extraBalance[1]) : null,
+      additionalUsedPercent: extraPercent ? Math.min(100, Math.max(0, asNumber(extraPercent[1]))) : null,
+      additionalDoesNotExpire: /does not expire|never expires|tidak kedaluwarsa/i.test(after),
+      remainingText: extraBalance ? norm(extraBalance[1]) : null,
+      usedPercent: extraPercent ? Math.min(100, Math.max(0, asNumber(extraPercent[1]))) : null,
+      resetText: resetMatch ? norm(resetMatch[1]) : null,
+      source: 'Muse Settings > General > Usage', checkedAt: Date.now() };
+  };
+  let result = parseUsage();
+  if (result) return result;
+  const menuOpened = await clickAndWait(['menu', 'open menu', 'navigation menu', 'main menu']);
+  if (!menuOpened) return { available: false, reason: 'Menu Muse tidak ditemukan pada halaman latar.' };
+  const settingsOpened = await clickAndWait(['settings', 'open settings']);
+  if (!settingsOpened) return { available: false, reason: 'Menu terbuka, tetapi tombol Settings tidak ditemukan.' };
+  const general = findAction(['general']);
+  if (general) { general.click(); await sleep(500); }
+  const start = Date.now();
+  while (Date.now() - start < 12000) {
+    result = parseUsage();
+    if (result) return result;
+    await sleep(300);
+  }
+  return { available: false, reason: 'Settings terbuka, tetapi bagian Usage belum terbaca. Struktur Muse mungkin berubah.' };
+})()`, true);
+      tokenCheckById.set(id, {
+        checkedAt: Date.now(),
+        available: result?.available === true,
+        reason: result?.reason || null
+      });
+      if (result?.available === true) {
         tokenUsageById.set(id, result);
         updated.push(id);
       }
-    } catch {
-      tokenCheckById.set(id, { checkedAt: Date.now(), available: false, reason: 'Tidak dapat membaca panel kuota.' });
+    } catch (error) {
+      tokenCheckById.set(id, {
+        checkedAt: Date.now(),
+        available: false,
+        reason: 'Pemeriksaan latar gagal: ' + String(error.message || error).slice(0, 100)
+      });
+    } finally {
+      if (checker && !checker.isDestroyed()) checker.destroy();
     }
   }
   saveTokenCache();
