@@ -371,6 +371,9 @@ async function sendTeamMessage(job, agent, prompt) {
   for (let attempt = 0; attempt < 100; attempt++) {
     await delay(2500);
     result = await callTeamMuse(agent.accountId, view, { op: 'teamResult', id: deliveryId });
+    if (result?.state === 'interrupted') {
+      throw new Error('Percakapan berubah saat agen bekerja. Jawaban tidak diteruskan; periksa percakapan akun ini secara manual.');
+    }
     if (result && typeof result === 'object' && result.response) {
       if (result.state === 'candidate' && result.response === lastResponse) stableCount++;
       else stableCount = result.state === 'candidate' ? 1 : 0;
