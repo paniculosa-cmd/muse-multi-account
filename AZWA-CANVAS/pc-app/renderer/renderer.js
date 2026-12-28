@@ -226,33 +226,46 @@ function roleRank(role) {
 function roleTask(role) {
   return TEAM_ROLE_INFO[role]?.work || 'Kerjakan bagian yang ditugaskan, laporkan hasil, asumsi, dan hal yang masih perlu keputusan bos.';
 }
+function explicitAccountOrdinals(text) {
+  const mentions = [];
+  const pattern = /\bakun\s*(?:ke\s*[- ]?\s*)?(10|[1-9])\b/gi;
+  let match;
+  while ((match = pattern.exec(text)) !== null) {
+    mentions.push({ ordinal: Number(match[1]), start: match.index, end: match.index + match[0].length });
+    let cursor = pattern.lastIndex;
+    for (;;) {
+      const tail = text.slice(cursor);
+      const next = /^\s*(?:,|dan|&)\s*(?:akun\s*(?:ke\s*[- ]?\s*)?)?(10|[1-9])\b/i.exec(tail);
+      if (!next) break;
+      const start = cursor + next.index;
+      mentions.push({ ordinal: Number(next[1]), start, end: start + next[0].length });
+      cursor = start + next[0].length;
+    }
+  }
+  return mentions.sort((a, b) => a.start - b.start);
+}
 function findTeamMentions(brief) {
   const text = normalizeText(brief);
+  const explicit = explicitAccountOrdinals(text);
   const mentions = [];
   state.accounts.forEach((account, index) => {
     const ordinal = index + 1;
     const role = account.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim';
-    const patterns = [
-      new RegExp('\\bakun\\s*(?:ke\\s*[- ]?\\s*)?0?' + ordinal + '\\b', 'gi'),
-      new RegExp('\\baccount\\s*(?:#|no\\.?\\s*)?0?' + ordinal + '\\b', 'gi')
-    ];
+    const positions = explicit.filter(item => item.ordinal === ordinal).map(item => ({ start: item.start, end: item.end }));
     const roleName = normalizeText(role);
     const explicitBossRole = /\b(?:sebagai|role|jabatan)\s+bos\b/i.test(text);
     if (roleName.length >= 3 && (roleName !== 'bos' || explicitBossRole)) {
       const escaped = roleName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-      patterns.push(new RegExp('\\b' + escaped + '\\b', 'gi'));
+      const pattern = new RegExp('\\b' + escaped + '\\b', 'gi');
+      let match;
+      while ((match = pattern.exec(text)) !== null) positions.push({ start: match.index, end: match.index + match[0].length });
     }
     const accountName = normalizeText(account.name);
     if (accountName.length >= 3) {
       const escaped = accountName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-      patterns.push(new RegExp('\\b' + escaped + '\\b', 'gi'));
-    }
-    const positions = [];
-    for (const pattern of patterns) {
+      const pattern = new RegExp('\\b' + escaped + '\\b', 'gi');
       let match;
-      while ((match = pattern.exec(text)) !== null) {
-        positions.push({ start: match.index, end: match.index + match[0].length });
-      }
+      while ((match = pattern.exec(text)) !== null) positions.push({ start: match.index, end: match.index + match[0].length });
     }
     if (positions.length) {
       positions.sort((a, b) => a.start - b.start);
@@ -269,7 +282,7 @@ function findTeamMentions(brief) {
 function buildTeamPlanData(brief) {
   const mentions = findTeamMentions(brief);
   const normalizedBrief = normalizeText(brief);
-  const requestedOrdinals = [...normalizedBrief.matchAll(/\bakun\s*(?:ke\s*[- ]?\s*)?(10|[1-9])\b/g)].map(match => Number(match[1]));
+  const requestedOrdinals = explicitAccountOrdinals(normalizedBrief).map(item => item.ordinal);
   const requestedRoles = TEAM_ROLE_DEFAULTS
     .map((role, index) => ({ role, index }))
     .filter(item => item.role === 'Bos'
