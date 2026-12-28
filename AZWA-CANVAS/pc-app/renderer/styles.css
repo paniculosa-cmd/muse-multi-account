@@ -35,3 +35,41 @@
 @media(max-height:820px){.sidebar{gap:14px;padding-top:16px;padding-bottom:14px}.account-nav{max-height:150px}.sidefoot{padding:8px}.main .page{padding-top:18px;padding-bottom:12px}}
 @media(max-width:1150px){.shell{grid-template-columns:195px 1fr}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.usage-row{grid-template-columns:110px minmax(100px,1fr) 110px}.stats{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:850px){.shell{grid-template-columns:160px 1fr}.sidebar{padding:12px 8px}.usage-row{grid-template-columns:1fr 1.4fr}.usage-time{grid-column:2;text-align:left}.bottom{grid-template-columns:1fr}}
+
+/* v0.5: immersive Muse canvas and unified chat inbox */
+.full-toggle{white-space:nowrap}
+.unified-pagehead{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.unified-toolbar{display:flex;gap:9px;align-items:center;margin:14px 0}
+.unified-toolbar input{flex:1;min-width:180px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px 12px}
+.unified-toolbar select{min-width:150px;background:var(--panel);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:10px}
+.unified-layout{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(240px,.8fr);gap:12px;align-items:start}
+.unified-list-panel{min-height:360px}
+.unified-chat-row{width:100%;display:flex;gap:11px;align-items:center;text-align:left;padding:12px 9px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--text);border-radius:9px}
+.unified-chat-row:hover{background:var(--panel2)}
+.unified-chat-icon{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--panel3);color:var(--accent);font-size:17px}
+.unified-chat-copy{display:grid;min-width:0;flex:1}
+.unified-chat-copy b{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.unified-chat-copy small{font-size:10px;color:var(--muted)}
+.unified-open{font-size:10px;color:var(--accent);white-space:nowrap}
+.unified-info{text-align:left;padding:22px}
+.unified-info .symbol{font-size:27px}
+.unified-info h2{font-size:15px}
+.unified-info p{font-size:11px;line-height:1.7}
+.empty-state{text-align:center;padding:45px 18px}
+.empty-state .symbol{font-size:28px}
+.empty-state h2{font-size:15px}
+.empty-state p{font-size:11px;line-height:1.7;max-width:480px;margin:0 auto}
+body.workspace-full .top{display:none}
+body.workspace-full .main{height:100vh;min-height:0}
+body.workspace-full #p-account.page.active{height:100vh;padding:0;overflow:hidden;display:flex;flex-direction:column}
+body.workspace-full #p-account .accounthead,
+body.workspace-full #p-account .tabs,
+body.workspace-full #p-account .workfoot,
+body.workspace-full .main>footer{display:none}
+body.workspace-full #workspaceCard{flex:1;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0;background:transparent}
+body.workspace-full #workspaceCard .workbar{flex:none;min-height:40px;padding:4px 9px;background:var(--panel);border:0;border-bottom:1px solid var(--line)}
+body.workspace-full #workspaceCard .museHost{flex:1;height:auto;min-height:0;max-height:none}
+body.workspace-full .page#p-account{padding-bottom:0}
+body.workspace-full .sidebar{gap:15px}
+@media(max-width:1100px){.unified-layout{grid-template-columns:1fr}.unified-info{display:none}}
+@media(max-width:780px){.unified-toolbar{flex-wrap:wrap}.unified-toolbar input{flex-basis:100%}.unified-toolbar select{flex:1}}
