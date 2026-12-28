@@ -276,6 +276,7 @@ ipcMain.handle('muse:refresh-token-data', async event => {
       });
     }
   }
+  saveTokenCache();
   return getSessionStats();
 });
 
