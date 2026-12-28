@@ -267,6 +267,21 @@ function findTeamMentions(brief) {
 }
 function buildTeamPlanData(brief) {
   const mentions = findTeamMentions(brief);
+  const requestedOrdinals = [...text.matchAll(/\\bakun\\s*(?:ke\\s*[- ]?\\s*)?(10|[1-9])\\b/g)].map(match => Number(match[1]));
+  const requestedRoles = TEAM_ROLE_DEFAULTS
+    .map((role, index) => ({ role, index }))
+    .filter(item => text.includes(normalizeText(item.role)))
+    .map(item => item.index + 1);
+  const missingOrdinals = [...new Set([...requestedOrdinals, ...requestedRoles])]
+    .filter(ordinal => ordinal > state.accounts.length && ordinal <= 10)
+    .sort((a, b) => a - b);
+  if (missingOrdinals.length) {
+    return {
+      agents: [],
+      message: 'Akun ' + missingOrdinals.join(', ') + ' belum ditambahkan. Buka Accounts → Tambah akun. Jabatan default akan mengikuti urutan: ' +
+        missingOrdinals.map(ordinal => String(ordinal).padStart(2, '0') + ' ' + TEAM_ROLE_DEFAULTS[ordinal - 1]).join(', ') + '.'
+    };
+  }
   if (!mentions.length) {
     return { agents: [], message: 'Belum ada akun atau jabatan yang disebut. Sebut nomor akun, misalnya “akun ke-6”, atau jabatan seperti “Copywriter”.' };
   }
@@ -591,7 +606,15 @@ $('teamStart').onclick = async () => {
   try {
     const result = await window.azwa.startTeamJob({
       brief: teamPlan.brief,
-      agents: selected.map(agent => ({ accountId: agent.accountId, task: agent.task }))
+      agents: selected.map(agent => {
+        const target = teamPreview.agents.find(item => item.accountId === agent.accountId);
+        return {
+          accountId: agent.accountId,
+          task: agent.task + '\\n\\nTanggung jawab jabatan: ' + roleTask(agent.teamRole),
+          expectedThread: target?.destination || '',
+          expectedAccountLabel: target?.accountLabel || ''
+        };
+      })
     });
     teamJobId = result.jobId;
     $('teamRunStatus').textContent = 'Job ' + result.jobId.slice(0, 8) + ' dimulai.';
