@@ -229,7 +229,7 @@ async function callTeamMuse(id, view, args) {
     if (typeof d.value !== 'function' || d.writable || d.configurable) return 'blocked';
     try {
       if (d.value(${JSON.stringify(state.probe)}) !== ${JSON.stringify(state.proof)}) return 'blocked';
-      return d.value(${JSON.stringify(value)});
+      return d.value(${value});
     } catch { return 'invalid'; }
   })()`;
   return view.webContents.executeJavaScript(code, true);
