@@ -1,0 +1,1134 @@
+// Runs in a Muse document only. It has no Android bridge and never reads login fields.
+((slot, probe, proof, nonce) => {
+  "use strict";
+  const origins = ["https://muse.ai", "https://www.muse.ai"];
+  if (!origins.includes(location.origin) || top !== self) return false;
+  if (
+    typeof slot !== "string" ||
+    !/^__rm_[0-9a-f]{32,}$/.test(slot) ||
+    typeof probe !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(probe) ||
+    typeof proof !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(proof) ||
+    typeof nonce !== "string" ||
+    !/^[0-9a-f]{32,}$/.test(nonce)
+  )
+    return false;
+  const hasOwn = Object.prototype.hasOwnProperty;
+  if (hasOwn.call(window, slot)) return false;
+  const same = (a, b) => {
+    if (
+      typeof a !== "string" ||
+      typeof b !== "string" ||
+      a.length !== b.length
+    )
+      return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  };
+  const all = (root, sel) => Array.from(root.querySelectorAll(sel));
+  const visible = (e) =>
+    !!e &&
+    !!e.getClientRects().length &&
+    getComputedStyle(e).visibility !== "hidden" &&
+    !e.closest("[hidden],[aria-hidden=true]");
+  const norm = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const title = (e) =>
+    norm(e?.getAttribute("aria-label") || e?.title || e?.innerText);
+  const live = (e) =>
+    visible(e) && !e.disabled && e.getAttribute("aria-disabled") !== "true";
+  const buttons = (root) => all(root, "button,[role=button]").filter(visible);
+  const last = (sel) => all(document, sel).filter(visible).at(-1);
+  const userSelector =
+    '[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-author="user"],[data-testid="message-user"]';
+  const assistantSelector =
+    '[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-author="assistant"]';
+  const content =
+    userSelector +
+    "," +
+    assistantSelector +
+    ",.markdown,pre,code,[data-message-content],[contenteditable=true]";
+  const inputText = (e) => (e?.tagName === "TEXTAREA" ? e.value : e?.innerText);
+  const wordSend =
+    /^(kirim|kirim pesan|send|send message|send prompt|submit message)(\s*\(enter\))?$/i;
+  const approve =
+    /^(allow|allow once|approve|confirm|izinkan|izinkan sekali|setujui|konfirmasi|approve once)$/i;
+  const deny =
+    /^(deny|decline|reject|tolak|jangan izinkan|batalkan|cancel|don't allow)$/i;
+  const sentCards = new Set();
+  const pageId = crypto.randomUUID();
+  const clean = (s) => norm(s).replace(/^(anda|you)\s*:\s*/i, "");
+  let intent = null,
+    reviewed = null,
+    ambiguous = false,
+    current = null;
+  const finishSelector =
+    '[data-testid="task-completed"],[data-task-status="completed"]';
+  const errorSelector =
+    '[data-status="failed"],[data-testid="message-error"],[data-testid="task-error"]';
+  const JOB_TTL_MS = 120000;
+  const JOB_IDLE_TTL_MS = 45000;
+  let task = "",
+    serial = 0,
+    job = null,
+    observed = null,
+    mutating = false;
+  const messageKey = (e) => e?.dataset.messageId || e?.id || "";
+  const conversationSelector =
+    "[data-conversation-id],[data-thread-id],[data-chat-id],[data-conversation]";
+  function context(editor) {
+    // Only use markers on the editor's own branch. Other elements (for
+    // example a conversation list or an account picker) can identify peers.
+    const root = editor?.closest(conversationSelector);
+    const owner = editor?.closest("[data-account-id],[data-current-user-id]");
+    const account =
+      owner?.dataset.accountId || owner?.dataset.currentUserId || "";
+    const thread =
+      root?.dataset.conversationId ||
+      root?.dataset.threadId ||
+      root?.dataset.chatId ||
+      root?.dataset.conversation ||
+      location.pathname.match(
+        /^\/(?:chat|conversation|thread|c)\/([^/]+)\/?$/i,
+      )?.[1] ||
+      "";
+    return { route: location.href, root, account, thread };
+  }
+  function sameContext(before, editor) {
+    const now = context(editor);
+    return ["route", "root", "account", "thread"].every(
+      (k) => before[k] === now[k],
+    );
+  }
+  function anchor(editor) {
+    const allUsers = all(document, userSelector);
+    const users = allUsers.filter(visible);
+    const user = users.at(-1);
+    return {
+      ...context(editor),
+      editor,
+      user,
+      oldKey: messageKey(user),
+      oldText: norm(user?.innerText),
+      ids: new Set(allUsers.map(messageKey).filter(Boolean)),
+      nodes: new Set(allUsers),
+      count: users.length,
+    };
+  }
+  function unchanged(a, editor) {
+    return (
+      a.editor === editor &&
+      sameContext(a, editor) &&
+      last(userSelector) === a.user &&
+      messageKey(a.user) === a.oldKey &&
+      norm(a.user?.innerText) === a.oldText
+    );
+  }
+  const messageAttachmentSelector =
+    'img[src^="blob:"],img[src^="data:"],video,audio,a[download],a[href^="blob:"],a[href^="data:"],[data-attachment-id],[data-testid="attachment"],[data-testid="attachment-preview"],[data-testid*="attachment" i],[data-file-name],[data-filename]';
+  function messageBodyText(el) {
+    if (!el) return "";
+    if (!el.querySelector(messageAttachmentSelector)) return norm(el.innerText);
+    const clone = el.cloneNode(true);
+    clone
+      .querySelectorAll(messageAttachmentSelector)
+      .forEach((n) => n.remove());
+    return norm(clone.textContent);
+  }
+  function hasMessageAttachment(el, files) {
+    if (!files || !files.length) return true;
+    if (!el) return false;
+    if (
+      el.matches(
+        '[data-has-attachments="true"],[data-attachment-count]:not([data-attachment-count="0"])',
+      )
+    )
+      return true;
+    if (all(el, messageAttachmentSelector).some(visible)) return true;
+    const names = files.map((f) => norm(f.name).toLowerCase()).filter(Boolean);
+    if (
+      names.length &&
+      all(el, "img").some(
+        (img) =>
+          visible(img) &&
+          names.some((n) =>
+            [img.alt, img.title].some(
+              (v) => v && norm(v).toLowerCase().includes(n),
+            ),
+          ),
+      )
+    )
+      return true;
+    return false;
+  }
+  function newMessage(a, text, files = null) {
+    const ctxEditor = a.editor?.isConnected ? a.editor : composer();
+    if (!sameContext(a, ctxEditor)) return false;
+    const users = all(document, userSelector).filter(visible),
+      latest = users.at(-1);
+    if (!latest || latest === a.user || a.nodes?.has(latest)) return false;
+    const hasFiles = !!(files && files.length);
+    if (hasFiles && !hasMessageAttachment(latest, files)) return false;
+    const target = norm(text);
+    const textMatches =
+      norm(latest.innerText) === target ||
+      (hasFiles && messageBodyText(latest) === target);
+    if (!textMatches) return false;
+    const id = messageKey(latest);
+    if (id) return !a.ids.has(id);
+    return users.length > a.count && (!a.user || users.includes(a.user));
+  }
+  function inspect(req) {
+    pruneJob(true);
+    if (req?.idle === true && job && !job.clicked) releaseJob(true);
+    if (job) return "busy";
+    reviewed = null;
+    const e = composer();
+    if (!e) return ambiguous ? "ambiguous" : "wait";
+    const a = anchor(e);
+    if (
+      [a.account, a.thread].some(
+        (x) => !x.trim() || x.length > 100 || /^(new|undefined|null)$/i.test(x),
+      )
+    )
+      return "manual";
+    if (hasDraft(e)) return "draft";
+    if (approvals().length) return "approval";
+    reviewed = { ...a, ticket: crypto.randomUUID(), at: Date.now() };
+    return {
+      ticket: reviewed.ticket,
+      account: a.account.slice(0, 100),
+      thread: a.thread.slice(0, 100),
+    };
+  }
+  const digest = (s) => {
+    let h = 0;
+    for (let i = 0; i < s.length; i++)
+      h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+    return h.toString(36);
+  };
+  function composer() {
+    ambiguous = false;
+    if (
+      document.querySelector(
+        "input[type=password],input[autocomplete=one-time-code]",
+      )
+    )
+      return null;
+    const list = all(
+      document,
+      'textarea,[contenteditable=true],[contenteditable="plaintext-only"]',
+    ).filter((e) => {
+      if (
+        !live(e) ||
+        e.readOnly ||
+        e.closest("dialog,[role=dialog]," + userSelector + ",.markdown,pre")
+      )
+        return false;
+      const hint = [
+        e.placeholder,
+        e.getAttribute("aria-label"),
+        e.getAttribute("data-placeholder"),
+        e.getAttribute("aria-placeholder"),
+        e.querySelector("[data-placeholder]")?.dataset.placeholder,
+      ].join(" ");
+      if (
+        /\b(login|email|otp|password|sandi|passcode|comment|feedback|verification code|security code|kode verifikasi)\b|^\s*(search|cari|code|kode)\b/i.test(
+          hint,
+        )
+      )
+        return false;
+      return (
+        /kirim pesan|pesan untuk muse|tanya muse|ketik pesan|message muse|send a message|send message|ask muse|type a message|write a message|pesan ke muse|^\s*message\s*$|what can i help/i.test(
+          hint,
+        ) ||
+        !!e.closest(
+          '[data-testid*="composer" i],[data-composer],form[aria-label*="message" i]',
+        ) ||
+        !!(
+          e.closest("form") &&
+          buttons(e.closest("form")).some((b) =>
+            /^(kirim pesan|send message)$/i.test(title(b)),
+          )
+        ) ||
+        !!e.matches(".ProseMirror,[data-lexical-editor=true]") ||
+        !!(
+          e.parentElement &&
+          /kirim pesan|message muse|ask muse|send a message/i.test(
+            e.parentElement.innerText,
+          )
+        )
+      );
+    });
+    ambiguous = list.length > 1;
+    return list.length === 1 ? list[0] : null;
+  }
+  function scope(e) {
+    const form = e.closest('form,[data-testid="composer"],[data-composer]');
+    if (form) return form;
+    for (let p = e.parentElement, i = 0; p && i < 6; i++, p = p.parentElement) {
+      if (p === document.body || p.matches("main,[role=main]")) break;
+      if (
+        buttons(p).some((b) => wordSend.test(title(b))) ||
+        p.querySelector("input[type=file]")
+      )
+        return p;
+    }
+    return e.parentElement?.parentElement || e.parentElement;
+  }
+  function sendControl(e) {
+    const candidates = buttons(scope(e)).filter(
+      (b) =>
+        wordSend.test(title(b)) ||
+        /^(send-button|send-message|composer-send|composer-send-button|send-message-button)$/.test(
+          b.dataset.testid,
+        ),
+    );
+    if (candidates.length === 1) return candidates[0];
+    const submit = all(scope(e), "button[type=submit]").filter(visible);
+    return candidates.length === 0 &&
+      submit.length === 1 &&
+      !title(submit[0]) &&
+      e.closest("form")
+      ? submit[0]
+      : null;
+  }
+  // A key or button is only an intention. Never export its draft.
+  function remember(e, text, batch = "", files = []) {
+    if (!norm(text)) return;
+    const item = {
+      ...anchor(e),
+      text,
+      at: Date.now(),
+      batch,
+      files: Array.isArray(files) ? files.slice() : [],
+    };
+    intent = item;
+    setTimeout(() => {
+      if (intent === item) intent = null;
+    }, 30000);
+  }
+  function acceptIntent() {
+    if (!intent) return;
+    const ctxEditor = intent.editor?.isConnected ? intent.editor : composer();
+    if (Date.now() - intent.at > 30000 || !sameContext(intent, ctxEditor)) {
+      intent = null;
+      return;
+    }
+    if (!newMessage(intent, intent.text, intent.files)) return;
+    current = intent;
+    intent = null;
+    task = clean(current.text).slice(0, 2000);
+    current.text = "";
+    serial++;
+  }
+  function attachmentControl(target, root, editor) {
+    if (!target || !root?.contains(target)) return false;
+    if (target.matches?.("input[type=file]")) return true;
+    const label = target.closest?.("label");
+    if (label?.control?.matches?.("input[type=file]")) return true;
+    const b = target.closest?.("button,[role=button]");
+    if (!b || !root.contains(b) || b === sendControl(editor)) return false;
+    const hint = [
+      title(b),
+      b.dataset?.testid,
+      b.getAttribute("name"),
+      b.getAttribute("data-action"),
+    ].join(" ");
+    return /attach|lampir|upload|unggah|file|berkas|image|gambar|photo|foto|media|library|pustaka|gallery|galeri|document|dokumen|paperclip|clip/i.test(
+      hint,
+    );
+  }
+  for (const event of ["input", "change", "drop", "paste"])
+    document.addEventListener(
+      event,
+      (e) => {
+        if (mutating || !e.isTrusted || !job || job.clicked) return;
+        if (
+          scope(job.editor)?.contains(e.target) ||
+          e.target.matches?.("input[type=file]")
+        )
+          job.edited = true;
+      },
+      true,
+    );
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!event.isTrusted) return;
+      if (
+        !mutating &&
+        job &&
+        !job.clicked &&
+        attachmentControl(event.target, scope(job.editor), job.editor)
+      ) {
+        job.edited = true;
+      }
+      const b = event.target.closest?.("button,[role=button]");
+      if (!b) return;
+      const e = composer();
+      if (e && sendControl(e) === b && live(b)) remember(e, inputText(e));
+    },
+    true,
+  );
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        !event.isTrusted ||
+        event.key !== "Enter" ||
+        event.isComposing ||
+        event.shiftKey ||
+        event.altKey
+      )
+        return;
+      const e = composer();
+      if (e?.contains(event.target) && live(sendControl(e)))
+        remember(e, inputText(e));
+    },
+    true,
+  );
+  function approvals() {
+    const found = new Map();
+    for (const yes of buttons(document).filter(
+      (b) => approve.test(title(b)) && live(b),
+    )) {
+      const box = yes.closest(
+        '[data-approval-id],[data-testid*="approval" i],[role=alertdialog],[role=dialog],dialog',
+      );
+      let card = box;
+      if (!card || !buttons(card).some((b) => deny.test(title(b)))) {
+        card = yes.parentElement;
+        for (let i = 0; i < 5 && card; i++, card = card.parentElement) {
+          if (buttons(card).some((b) => deny.test(title(b)))) break;
+        }
+      }
+      if (
+        !card ||
+        card === document.body ||
+        card.closest(userSelector + ",.markdown,pre,code") ||
+        !buttons(card).some((b) => deny.test(title(b)))
+      )
+        continue;
+      const id = card.getAttribute("data-approval-id");
+      found.set(card, { id, yes, card });
+    }
+    return [...found.values()];
+  }
+  // Auto approval needs an explicit, single read-only operation with an exact
+  // label. A generic Approve button, prose or category alone never qualifies.
+  const safeActions = {
+    get_current_time: [
+      "time",
+      /^(get current time|check current time|lihat waktu saat ini|cek waktu saat ini)$/i,
+    ],
+    get_weather: [
+      "weather",
+      /^(get weather|check weather|lihat cuaca|cek cuaca)$/i,
+    ],
+    calculate: [
+      "math",
+      /^(calculate|basic calculation|hitung|perhitungan dasar)$/i,
+    ],
+  };
+  function safeAction({ id, yes, card }, enabled) {
+    if (
+      !id ||
+      sentCards.has(id) ||
+      !card.isConnected ||
+      card.closest(content) ||
+      !card.matches("[data-approval-id][data-action]") ||
+      card.dataset.status !== "pending" ||
+      card.querySelector(
+        "input,textarea,select,iframe,a,[contenteditable],[data-action],[data-approval-id],form",
+      ) ||
+      card.closest("form") ||
+      buttons(card).length !== 2 ||
+      !live(yes)
+    )
+      return;
+    // Extra payload or controls make the operation ambiguous.
+    const parentDialog = card.parentElement?.closest(
+      "[role=dialog],[role=alertdialog],dialog,[data-approval-id],[data-action]",
+    );
+    if (
+      parentDialog ||
+      card.querySelectorAll("button,[role=button]").length !== 2
+    )
+      return;
+    const allowedData = [
+      "data-approval-id",
+      "data-status",
+      "data-action",
+      "data-action-label",
+      "data-testid",
+    ];
+    for (const el of [card, ...card.querySelectorAll("*")]) {
+      if (
+        el
+          .getAttributeNames()
+          .some(
+            (name) => name.startsWith("data-") && !allowedData.includes(name),
+          )
+      )
+        return;
+    }
+    if (
+      !/^(allow once|izinkan sekali|setujui|approve|approve once)$/i.test(
+        norm(yes.innerText),
+      )
+    )
+      return;
+    const action = card.getAttribute("data-action");
+    if (!Object.hasOwn(safeActions, action)) return;
+    const [category, label] = safeActions[action];
+    const heading = card.querySelector(
+      "[data-action-label],h2,h3,[role=heading]",
+    );
+    if (
+      !visible(heading) ||
+      !buttons(card).some((b) => live(b) && deny.test(title(b)))
+    )
+      return;
+    if (!enabled.includes(category) || !label.test(norm(heading.innerText)))
+      return;
+    const clone = card.cloneNode(true);
+    clone.querySelectorAll("button,[role=button]").forEach((b) => b.remove());
+    if (!label.test(norm(clone.textContent))) return;
+    // Reject high-risk class tokens while allowing purely decorative borders.
+    if (
+      [card, ...card.querySelectorAll("*")].some((el) =>
+        /(?:^|[^a-z])(pay|payment|order|delete|remove|erase|password|credential|bayar|hapus|sandi|token|otp|pin)(?:$|[^a-z])/i.test(
+          el.getAttribute("class") || "",
+        ),
+      )
+    )
+      return;
+    const meta = [
+      // Decorative classes like "border" are not instructions.
+      card.textContent,
+      ...[card, ...card.querySelectorAll("*")].flatMap((el) =>
+        Array.from(el.attributes, (attr) =>
+          attr.name === "class" || attr.name === "style" ? "" : attr.value,
+        ),
+      ),
+      card.parentElement?.getAttribute("aria-label"),
+    ].join(" ");
+    if (
+      /pay|checkout|beli|bayar|order|transfer|purchase|wallet|hapus|delete|remove|erase|destroy|kredensial|credential|sandi|password|passkey|login|sign.?in|token|secret|otp|auth|pin\b|payment|account|rekening|kartu|akses|permission|pembelian|transaksi|kunci|bank|email|verifikasi|saldo|api.key|reset/i.test(
+        meta,
+      )
+    )
+      return;
+    if (
+      !/^(allow once|izinkan sekali|setujui|approve|approve once)$/i.test(
+        title(yes),
+      )
+    )
+      return;
+    sentCards.add(id);
+    yes.click();
+    return category;
+  }
+  function snapshot(req) {
+    pruneJob(false);
+    const pending = approvals();
+    const auto = [];
+    if (!document.hidden && req.enabled?.length)
+      for (const item of pending) {
+        const category = safeAction(item, req.enabled);
+        if (category) auto.push(category);
+      }
+    const user = last(userSelector);
+    const msg = clean(messageBodyText(user));
+    const messageId = user?.dataset.messageId || user?.id || digest(msg);
+    const busy =
+      !!last(
+        '[data-status=streaming],[data-status=working],[data-testid="stop-button"],[data-testid="stop-generating"]',
+      ) ||
+      buttons(document).some((b) =>
+        /^(stop generating|stop response|stop working|hentikan respons|hentikan pembuatan|hentikan tugas|stop|hentikan)$/i.test(
+          title(b),
+        ),
+      );
+    acceptIntent();
+    if (
+      current &&
+      !sameContext(
+        current,
+        current.editor?.isConnected ? current.editor : composer(),
+      )
+    ) {
+      current = null;
+      task = "";
+    }
+    if (msg && messageId !== observed) {
+      if (task && task !== msg.slice(0, 2000)) {
+        task = "";
+        current = null;
+      }
+      if (busy && !task && !intent) {
+        task = msg.slice(0, 2000);
+        serial++;
+        current = { ...context(composer()), batch: "", external: true };
+      }
+      observed = messageId;
+    }
+    // A stream can pause for minutes. Only a marker after this user turn
+    // can establish completion, even if the page recycled the same element.
+    function currentMarker(sel) {
+      const marker = last(sel);
+      return !!(
+        task &&
+        user &&
+        marker &&
+        msg.slice(0, 2000) === task &&
+        user.compareDocumentPosition(marker) & Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    }
+    const error = currentMarker(errorSelector),
+      finished = currentMarker(finishSelector);
+    const state = pending.length
+      ? "waiting"
+      : error
+        ? "failed"
+        : busy
+          ? "working"
+          : finished
+            ? "done"
+            : task
+              ? "sent"
+              : "";
+    return {
+      state,
+      task,
+      serial,
+      run: task ? pageId + "-" + serial : "",
+      completion: state === "done" && !!current && !current.external,
+      batch: current?.batch || "",
+      auto,
+      pending: pending
+        .map(({ id, card }, i) => digest(id || norm(card.innerText) + i))
+        .slice(0, 100),
+    };
+  }
+  const previews = (root) =>
+    all(
+      root,
+      'img[src^="blob:"],img[src^="data:"],[data-testid="attachment"],[data-testid="attachment-preview"],[data-attachment-id],[aria-label*="remove file" i],[aria-label*="hapus lampiran" i],[aria-label*="remove attachment" i]',
+    ).filter(visible);
+  function attached(root) {
+    const f = job.input,
+      files = job.files;
+    if (
+      !f ||
+      !root.contains(f) ||
+      f.files.length !== files.length ||
+      files.some((file, i) => file !== f.files[i]) ||
+      all(root, "input[type=file]").some((x) => x !== f && x.files.length)
+    )
+      return false;
+    const thumbnails = all(
+      root,
+      'img[src^="blob:"],img[src^="data:"],[data-attachment-id] img',
+    ).filter(visible);
+    if (
+      thumbnails.length >
+      files.filter((file) => file.type.startsWith("image/")).length
+    )
+      return false;
+    for (const selector of [
+      "[data-attachment-id]",
+      '[data-testid="attachment"]',
+      '[data-testid="attachment-preview"]',
+      '[aria-label*="remove attachment" i]',
+      '[aria-label*="remove file" i]',
+      '[aria-label*="hapus lampiran" i]',
+    ]) {
+      const count = all(root, selector).filter(visible).length;
+      if (count && count !== files.length) return false;
+    }
+    // Only accept an exact list. A substring or a count of anonymous thumbnails
+    // cannot establish that these are the same uploads the user picked.
+    const copy = root.cloneNode(true);
+    copy
+      .querySelectorAll(
+        "input,textarea,[contenteditable],button,[role=button],svg,script,style",
+      )
+      .forEach((node) => node.remove());
+    const names = files.map((file) => norm(file.name));
+    if (new Set(names).size !== names.length) return false;
+    const list = norm(copy.textContent);
+    return [", ", ",", " ", "", " · ", "; "].some(
+      (sep) => names.join(sep) === list,
+    );
+  }
+  const writing = (root) =>
+    !!all(
+      root,
+      "[role=progressbar],progress,[aria-busy=true],[data-uploading=true]",
+    ).find(visible) || /uploading|mengunggah/i.test(root.innerText);
+  function hasDraft(editor) {
+    const root = scope(editor);
+    return !!(
+      norm(inputText(editor)) ||
+      previews(root).length ||
+      writing(root) ||
+      all(root, "input[type=file]").some((f) => f.files.length)
+    );
+  }
+  function jobExpired(j) {
+    if (!j) return false;
+    const now = Date.now();
+    if (j.clicked) {
+      return (
+        now - j.touched > JOB_IDLE_TTL_MS ||
+        now - j.at > JOB_TTL_MS + JOB_IDLE_TTL_MS
+      );
+    }
+    return now - j.at > JOB_TTL_MS || now - j.touched > JOB_IDLE_TTL_MS;
+  }
+  function isJobConfirmed(j) {
+    if (!j || !j.clicked) return false;
+    if (j.confirmed) return true;
+    if (newMessage(j, j.text, j.files)) {
+      j.confirmed = true;
+      acceptIntent();
+      return true;
+    }
+    return false;
+  }
+  function sameUploadedFiles(j, root) {
+    const f = j.input;
+    return !!(
+      f &&
+      root &&
+      root.contains(f) &&
+      f.files.length === j.files.length &&
+      j.files.every((file, i) => file === f.files[i]) &&
+      !all(root, "input[type=file]").some((x) => x !== f && x.files.length)
+    );
+  }
+  function hasForeignPreview(j, root) {
+    const items = previews(root);
+    if (!items.length) return false;
+    const files = j.files || [];
+    if (!files.length) return true;
+    const thumbnails = all(
+      root,
+      'img[src^="blob:"],img[src^="data:"],[data-attachment-id] img',
+    ).filter(visible);
+    if (
+      thumbnails.length >
+      files.filter((file) => file.type.startsWith("image/")).length
+    )
+      return true;
+    for (const selector of [
+      "[data-attachment-id]",
+      '[data-testid="attachment"]',
+      '[data-testid="attachment-preview"]',
+      '[aria-label*="remove attachment" i]',
+      '[aria-label*="remove file" i]',
+      '[aria-label*="hapus lampiran" i]',
+    ]) {
+      const count = all(root, selector).filter(visible).length;
+      if (count > files.length) return true;
+    }
+    const names = files
+      .map((file) => norm(file.name).toLowerCase())
+      .filter(Boolean);
+    for (const item of items) {
+      if (item.matches("button,[role=button]")) continue;
+      const clone = item.cloneNode(true);
+      clone
+        .querySelectorAll("button,[role=button],svg,script,style")
+        .forEach((n) => n.remove());
+      const label = norm(
+        clone.textContent ||
+          item.getAttribute("alt") ||
+          item.getAttribute("data-file-name") ||
+          item.getAttribute("data-filename") ||
+          "",
+      ).toLowerCase();
+      if (label && !names.some((n) => label === n || label.includes(n))) {
+        return true;
+      }
+    }
+    return false;
+  }
+  function clearEditorText(e) {
+    if (e.tagName === "TEXTAREA") {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value",
+      ).set.call(e, "");
+      e.dispatchEvent(
+        new InputEvent("input", {
+          data: "",
+          inputType: "deleteContentBackward",
+          bubbles: true,
+        }),
+      );
+      return;
+    }
+    const prev = document.activeElement;
+    e.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+    let deleted = false;
+    try {
+      mutating = true;
+      deleted = document.execCommand("delete", false);
+    } finally {
+      mutating = false;
+    }
+    if (!deleted && norm(inputText(e))) {
+      e.textContent = "";
+      e.dispatchEvent(
+        new InputEvent("input", {
+          data: "",
+          inputType: "deleteContentBackward",
+          bubbles: true,
+        }),
+      );
+    }
+    if (
+      prev &&
+      prev !== e &&
+      prev.isConnected &&
+      typeof prev.focus === "function"
+    ) {
+      prev.focus();
+    } else if (prev !== e && document.activeElement === e) {
+      e.blur();
+    }
+  }
+  // Partial safe cleanup: clean untouched bot text independently of file/preview/writing state,
+  // clean files only when File object identities match exactly and no foreign previews exist.
+  // Never clear genuine user drafts, user-edited text, or user-changed/clicked composer content.
+  function cleanupComposer(j) {
+    const result = { cleanedText: false, cleanedFiles: false, leftover: false };
+    if (!j) return result;
+    const e = j.editor;
+    const validEditor = !!(
+      e &&
+      e.isConnected &&
+      sameContext(j, e) &&
+      composer() === e
+    );
+    if (
+      j.clicked ||
+      j.edited ||
+      (!j.filledText && !j.filledFiles) ||
+      !validEditor
+    ) {
+      result.leftover = !!(validEditor && hasDraft(e));
+      return result;
+    }
+    const root = scope(e);
+    const currentText = norm(inputText(e));
+    if (j.filledText && currentText && currentText === norm(j.text)) {
+      clearEditorText(e);
+      result.cleanedText = !norm(inputText(e));
+    }
+    if (
+      j.filledFiles &&
+      sameUploadedFiles(j, root) &&
+      !hasForeignPreview(j, root)
+    ) {
+      j.input.files = new DataTransfer().files;
+      j.input.dispatchEvent(new Event("input", { bubbles: true }));
+      j.input.dispatchEvent(new Event("change", { bubbles: true }));
+      result.cleanedFiles = !j.input.files.length;
+    }
+    result.leftover = hasDraft(e);
+    return result;
+  }
+  function releaseJob(clean = true) {
+    const prev = job;
+    job = null;
+    if (clean && prev) return cleanupComposer(prev);
+    return { cleanedText: false, cleanedFiles: false, leftover: false };
+  }
+  function pruneJob(allowConfirmed = false) {
+    if (!job) return;
+    if (job.clicked) {
+      if ((allowConfirmed && isJobConfirmed(job)) || jobExpired(job)) {
+        releaseJob(false);
+      }
+      return;
+    }
+    if (
+      jobExpired(job) ||
+      !job.editor?.isConnected ||
+      !sameContext(job, job.editor)
+    ) {
+      releaseJob(true);
+    }
+  }
+  function prepare(req) {
+    pruneJob(true);
+    const editor = composer();
+    if (!editor) return ambiguous ? "ambiguous" : "wait";
+    if (job) return "busy";
+    const approved = reviewed;
+    reviewed = null;
+    if (
+      !req.ticket ||
+      !approved ||
+      approved.ticket !== req.ticket ||
+      Date.now() - approved.at > 120000 ||
+      !unchanged(approved, editor)
+    )
+      return "changed";
+    if (hasDraft(editor)) return "draft";
+    if (approvals().length) return "approval";
+    const now = Date.now();
+    job = {
+      id: req.id,
+      ...anchor(editor),
+      batch: req.batch || "",
+      files: [],
+      chunks: [],
+      clicked: false,
+      confirmed: false,
+      filledText: false,
+      filledFiles: false,
+      at: now,
+      touched: now,
+    };
+    return "ok";
+  }
+  function dispatch(req) {
+    if (!origins.includes(location.origin) || top !== self) return "blocked";
+    if (typeof req === "string" && same(req, probe)) return proof;
+    if (
+      !req ||
+      typeof req !== "object" ||
+      !hasOwn.call(req, "nonce") ||
+      !same(req.nonce, nonce)
+    )
+      return "blocked";
+    if (req.op === "inspect") return inspect(req);
+    if (req.op === "diagnose") {
+      const editor = composer();
+      return {
+        page: document.readyState !== "loading",
+        composer: !!editor,
+        send: !!(editor && sendControl(editor)),
+        task: !!(
+          last(userSelector) ||
+          last(assistantSelector) ||
+          last(
+            "[data-task-status],[data-status=working],[data-status=streaming]",
+          )
+        ),
+        files: !!(editor && scope(editor).querySelector("input[type=file]")),
+      };
+    }
+    if (req.op === "teamResult") {
+      if (!job || !job.clicked || req.id !== job.id) return { state: "waiting", response: "" };
+      job.touched = Date.now();
+      const user = last(userSelector);
+      if (!user) return { state: "waiting", response: "" };
+      const replies = all(document, assistantSelector).filter((node) =>
+        visible(node) &&
+        !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
+      );
+      const latest = replies.at(-1);
+      const response = clean(messageBodyText(latest)).slice(0, 12000);
+      const busy =
+        !!last('[data-status=streaming],[data-status=working],[data-testid="stop-button"],[data-testid="stop-generating"]') ||
+        buttons(document).some((b) =>
+          /^(stop generating|stop response|stop working|hentikan respons|hentikan pembuatan|hentikan tugas|stop|hentikan)$/i.test(title(b))
+        );
+      return {
+        state: busy ? "working" : response ? "candidate" : "waiting",
+        response,
+        length: response.length
+      };
+    }
+    if (req.op === "snapshot") return snapshot(req);
+    if (req.op === "prepare") return prepare(req);
+    if (req.op === "clear") {
+      pruneJob(true);
+      if (!job) return "ok";
+      if (job.clicked) return "busy";
+      if (req.id === job.id || req.force === true) {
+        const res = releaseJob(true);
+        return res.leftover ? "leftover" : "ok";
+      }
+      return "lost";
+    }
+    if (job && jobExpired(job)) {
+      const wasClicked = job.clicked;
+      releaseJob(!wasClicked);
+      return req.op === "verify" && wasClicked ? "uncertain" : "lost";
+    }
+    if (!job || req.id !== job.id) return "lost";
+    job.touched = Date.now();
+    const e = job.editor;
+    if (req.op === "verify") {
+      if (!job.clicked) return "invalid";
+      const ctxEditor = e?.isConnected ? e : composer();
+      if (!sameContext(job, ctxEditor)) return "uncertain";
+      if (newMessage(job, job.text, job.files)) {
+        job.confirmed = true;
+        acceptIntent();
+        return "confirmed";
+      }
+      return "wait";
+    }
+    if (job.clicked) return "lost";
+    if (!e.isConnected || composer() !== e) {
+      releaseJob(false);
+      return "lost";
+    }
+    if (!unchanged(job, e)) {
+      releaseJob(sameContext(job, e));
+      return "changed";
+    }
+    if (job.edited) {
+      releaseJob(false);
+      return "draft";
+    }
+    if (req.op === "chunk") {
+      job.chunks.push(Uint8Array.from(atob(req.bytes), (c) => c.charCodeAt(0)));
+      if (req.name) {
+        job.files.push(new File(job.chunks, req.name, { type: req.mime }));
+        job.chunks = [];
+      }
+      return "ok";
+    }
+    const root = scope(e);
+    if (req.op === "fill") {
+      if (norm(inputText(e)) || previews(root).length || writing(root)) {
+        releaseJob(false);
+        return "draft";
+      }
+      if (all(root, "input[type=file]").some((f) => f.files.length)) {
+        releaseJob(false);
+        return "draft";
+      }
+      if (job.files.length) {
+        const dt = new DataTransfer();
+        job.files.forEach((file) => dt.items.add(file));
+        const inputs = all(root, "input[type=file]").filter(
+          (i) => !i.disabled && (job.files.length === 1 || i.multiple),
+        );
+        if (inputs.length !== 1) {
+          releaseJob(false);
+          return "attachment";
+        }
+        const f = (job.input = inputs[0]);
+        job.filledFiles = true;
+        f.files = dt.files;
+        f.dispatchEvent(new Event("input", { bubbles: true }));
+        f.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      if (!unchanged(job, e) || !e.isConnected || norm(inputText(e))) {
+        releaseJob(true);
+        return "draft";
+      }
+      job.text = req.text;
+      job.filled = Date.now();
+      job.filledText = true;
+      if (e.tagName === "TEXTAREA") {
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          "value",
+        ).set.call(e, req.text);
+        e.dispatchEvent(
+          new InputEvent("input", {
+            data: req.text,
+            inputType: "insertText",
+            bubbles: true,
+          }),
+        );
+      } else {
+        e.focus();
+        let inserted = false;
+        try {
+          mutating = true;
+          inserted = document.execCommand("insertText", false, req.text);
+        } finally {
+          mutating = false;
+        }
+        if (!inserted && !norm(inputText(e))) {
+          e.dispatchEvent(
+            new InputEvent("beforeinput", {
+              data: req.text,
+              inputType: "insertText",
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        }
+      }
+      return "ok";
+    }
+    if (req.op === "send") {
+      if (norm(inputText(e)) !== norm(job.text)) {
+        releaseJob(false);
+        return "draft";
+      }
+      if (approvals().length) {
+        const res = releaseJob(true);
+        return res.leftover ? "leftover" : "approval";
+      }
+      if (
+        !job.files.length &&
+        (previews(root).length ||
+          writing(root) ||
+          all(root, "input[type=file]").some((f) => f.files.length))
+      ) {
+        releaseJob(false);
+        return "draft";
+      }
+      if (job.files.length) {
+        if (
+          /failed to upload|upload failed|gagal mengunggah|unggahan gagal/i.test(
+            root.innerText,
+          )
+        ) {
+          const res = releaseJob(true);
+          return res.leftover ? "leftover" : "attachment";
+        }
+        if (writing(root)) {
+          job.filled = Date.now();
+          return "wait";
+        }
+        if (Date.now() - job.filled < 1600) return "wait";
+        if (!attached(root)) {
+          if (Date.now() - job.filled > 6500) {
+            const res = releaseJob(true);
+            return res.leftover ? "leftover" : "attachment";
+          }
+          return "wait";
+        }
+      }
+      const button = sendControl(e);
+      if (!live(button)) return "wait";
+      job.clicked = true;
+      remember(e, job.text, job.batch, job.files);
+      button.click();
+      return "clicked";
+    }
+    return "invalid";
+  }
+  try {
+    Object.defineProperty(window, slot, {
+      value: dispatch,
+      writable: false,
+      configurable: false,
+      enumerable: false,
+    });
+    return true;
+  } catch (e) {
+    return false;
+  }
+})
