@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
-const defaultState = { owner: 'Admin', theme: 'dark', accounts: [{ id: 'panic', name: 'Panic' }, { id: 'kero', name: 'Kero' }] };
+const defaultState = { owner: 'Admin', theme: 'dark', accounts: [{ id: 'account-01', name: 'Panic' }, { id: 'account-02', name: 'Kero' }] };
 let state = clone(defaultState);
 let page = 'dashboard';
 let accountId = null;
