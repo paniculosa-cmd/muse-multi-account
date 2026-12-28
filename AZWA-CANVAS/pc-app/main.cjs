@@ -403,11 +403,12 @@ ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
     const text = norm(document.body?.innerText || '');
     const lower = text.toLowerCase();
     const additionalIndex = lower.lastIndexOf('additional tokens');
-    if (additionalIndex < 0 || !/(week|weekly)/i.test(text)) return null;
-    const before = text.slice(0, additionalIndex);
-    const after = text.slice(additionalIndex);
-    const weekIndex = lower.lastIndexOf('week', additionalIndex);
-    const weeklyText = weekIndex >= 0 ? text.slice(weekIndex, additionalIndex) : before;
+    if (!/(week|weekly)/i.test(text)) return null;
+    const weeklyEnd = additionalIndex >= 0 ? additionalIndex : text.length;
+    const before = text.slice(0, weeklyEnd);
+    const after = additionalIndex >= 0 ? text.slice(additionalIndex) : '';
+    const weekIndex = lower.lastIndexOf('week', weeklyEnd);
+    const weeklyText = weekIndex >= 0 ? text.slice(weekIndex, weeklyEnd) : before;
     const weekMatch = weeklyText.match(/(?:week|weekly limit)[^%]{0,90}?([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i) || weeklyText.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
     const resetMatch = weeklyText.match(/(?:weekly limit resets(?: on)?|resets?)\\s+([^.;·|]{1,60})/i);
     const extraBalance = after.match(/([0-9][0-9,.]*\\s*(?:[KMBT]|million|billion|trillion)?\\s*tokens?\\s*(?:remaining|left))/i);
