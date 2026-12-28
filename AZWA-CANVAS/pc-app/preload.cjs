@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: value => ipcRenderer.invoke('settings:save', value),
   getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
+  getUnifiedChats: () => ipcRenderer.invoke('muse:unified-chats'),
+  openChat: (accountId, url) => ipcRenderer.invoke('muse:open-chat', { accountId, url }),
   refreshTokenData: () => ipcRenderer.invoke('muse:refresh-token-data'),
   openAccount: id => ipcRenderer.invoke('muse:open-account', id),
   hideMuse: () => ipcRenderer.invoke('muse:hide'),
