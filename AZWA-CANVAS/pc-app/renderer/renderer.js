@@ -1,32 +1,303 @@
 'use strict';
-const $=id=>document.getElementById(id),clone=x=>JSON.parse(JSON.stringify(x));
-const defaults={owner:'Admin',theme:'dark',accounts:Array.from({length:10},(_,i)=>({name:'Account '+(i+1)}))};
-let state=clone(defaults),page='dashboard',account=0,tab='workspace',opened=new Set(),logs=[];
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function addLog(message){logs.push({time:new Date().toISOString(),message:String(message)});logs=logs.slice(-100);try{localStorage.setItem('azwa-pc-log',JSON.stringify(logs));}catch{}renderLogs();}
-function renderLogs(){const out=logs.slice().reverse().map(x=>'<div class="feed"><i></i><span>'+esc(x.message)+' <small>· '+esc(new Date(x.time).toLocaleString('id-ID'))+'</small></span></div>').join('')||'<p>Belum ada aktivitas lokal.</p>';['recent','allActivity','accountFeed'].forEach(id=>$(id).innerHTML=out);}
-async function save(){state=await window.azwa.saveSettings(state);render();}
-function renderCards(){$('cards').innerHTML=state.accounts.map((a,i)=>'<button class="card" data-account="'+i+'"><div class="cardtop"><span class="avatar">'+String(i+1).padStart(2,'0')+'</span><span class="state">'+(opened.has(i)?'Muse dibuka':'Siap dibuka')+'</span></div><b>'+esc(a.name)+'</b><small>Profil sesi '+String(i+1).padStart(2,'0')+'</small><div class="cardbottom"><span>'+(opened.has(i)?'Workspace dibuat':'Belum dibuka')+'</span><em>Buka →</em></div></button>').join('');document.querySelectorAll('[data-account]').forEach(b=>b.onclick=()=>openAccount(+b.dataset.account));$('openCount').textContent=opened.size+' / 10';}
-function renderRows(){$('rows').innerHTML=state.accounts.map((a,i)=>'<div class="accountrow"><b class="num">'+String(i+1).padStart(2,'0')+'</b><input data-name="'+i+'" maxlength="48" value="'+esc(a.name)+'"></div>').join('');}
-function theme(){document.body.dataset.theme=state.theme;$('themeSelect').value=state.theme;}
-function render(){ $('welcome').textContent=state.owner; $('ownerInput').value=state.owner;theme();renderCards();renderRows();renderLogs();}
-function measure(){if(page!=='account'||tab!=='workspace')return;const r=$('museHost').getBoundingClientRect();window.azwa.setViewBounds({x:r.left,y:r.top,width:r.width,height:r.height});}
-function setPage(next){page=next;document.querySelectorAll('.page').forEach(e=>e.classList.remove('active'));$('p-'+next).classList.add('active');document.querySelectorAll('[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===next));$('crumb').textContent=next==='account'?state.accounts[account].name:({dashboard:'Dashboard',accounts:'Accounts',monitor:'Monitor',activity:'Activity Log',media:'Media Downloader',skills:'Skills',settings:'Settings'}[next]||next);if(next!=='account')window.azwa.hideMuse();else requestAnimationFrame(measure);if(next==='monitor')renderMonitor();}
-function renderMonitor(){$('monitorRows').innerHTML=state.accounts.map((a,i)=>'<div><b>'+String(i+1).padStart(2,'0')+' · '+esc(a.name)+'</b><span>'+(opened.has(i)?'Workspace pernah dibuka':'Belum dibuka')+'</span></div>').join('');}
-function showTab(which){tab=which;document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.dataset.tab===which));$('workspaceCard')?.classList.toggle('hidden',which!=='workspace');$('accountActivity').classList.toggle('hidden',which!=='activity');$('accountSettings').classList.toggle('hidden',which!=='settings');if(which==='settings')$('singleName').value=state.accounts[account].name;if(which==='workspace')requestAnimationFrame(measure);else window.azwa.hideMuse();}
-function openAccount(i){account=i;$('number').textContent=String(i+1).padStart(2,'0');$('accountTitle').textContent=state.accounts[i].name;$('accountSub').textContent='Workspace '+String(i+1).padStart(2,'0')+' · partisi sesi tersendiri';$('placeholderName').textContent=state.accounts[i].name;$('workTitle').textContent=state.accounts[i].name+' · Muse Workspace';$('accountState').textContent=opened.has(i)?'Sesi dibuat':'Belum dibuka';showTab('workspace');setPage('account');}
-async function startMuse(){measure();$('pageStatus').textContent='Membuka Muse…';try{await window.azwa.openAccount(account);opened.add(account);$('accountState').textContent='Sesi dibuat';$('placeholder').classList.add('hidden');renderCards();addLog('Membuka Muse pada '+state.accounts[account].name+'.');}catch(e){$('pageStatus').textContent='Gagal membuka: '+e.message;}}
-function clock(){const d=new Date();$('clock').textContent=d.toLocaleTimeString('id-ID');$('date').textContent=d.toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'});}
-document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>setPage(b.dataset.page));
-document.querySelectorAll('[data-goto]').forEach(b=>b.onclick=()=>setPage(b.dataset.goto));
-document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
-$('themeBtn').onclick=async()=>{state.theme=state.theme==='dark'?'light':'dark';await save();addLog('Mengganti tema.');};
-$('saveSettings').onclick=async()=>{state.owner=$('ownerInput').value.trim().slice(0,40)||'Admin';state.theme=$('themeSelect').value==='light'?'light':'dark';await save();addLog('Menyimpan pengaturan.');};
-$('saveNames').onclick=async()=>{document.querySelectorAll('[data-name]').forEach(input=>{const i=+input.dataset.name;state.accounts[i].name=input.value.trim().slice(0,48)||'Account '+(i+1);});await save();addLog('Mengubah nama akun.');if(page==='account')openAccount(account);};
-$('saveSingle').onclick=async()=>{state.accounts[account].name=$('singleName').value.trim().slice(0,48)||'Account '+(account+1);await save();openAccount(account);addLog('Mengubah nama akun '+(account+1)+'.');};
-$('back').onclick=()=>setPage('dashboard');$('openMuse').onclick=startMuse;$('openMuse2').onclick=startMuse;
-$('goBack').onclick=()=>window.azwa.back();$('goForward').onclick=()=>window.azwa.forward();$('reload').onclick=()=>window.azwa.reload();
-$('clearLog').onclick=()=>{if(confirm('Hapus riwayat lokal AZWA?')){logs=[];localStorage.removeItem('azwa-pc-log');renderLogs();}};
-window.azwa.onMuseStatus(p=>{if(p.index!==account)return;$('pageStatus').textContent=p.state==='loaded'?'Muse selesai dimuat · login belum diverifikasi':p.state==='loading'?'Memuat Muse…':p.detail||p.state;if(p.state==='loaded')$('placeholder').classList.add('hidden');});
-new ResizeObserver(measure).observe($('museHost'));window.addEventListener('resize',measure);document.querySelectorAll('.page').forEach(p=>p.addEventListener('scroll',measure));
-(async()=>{try{state=await window.azwa.getSettings();}catch(e){console.error(e);}try{const x=JSON.parse(localStorage.getItem('azwa-pc-log')||'[]');if(Array.isArray(x))logs=x.slice(-100);}catch{}render();setPage('dashboard');clock();setInterval(clock,1000);})();
+const $ = id => document.getElementById(id);
+const clone = value => JSON.parse(JSON.stringify(value));
+const defaultState = { owner: 'Admin', theme: 'dark', accounts: [{ id: 'panic', name: 'Panic' }, { id: 'kero', name: 'Kero' }] };
+let state = clone(defaultState);
+let page = 'dashboard';
+let accountId = null;
+let tab = 'workspace';
+let sessionStats = { activeId: null, accounts: [] };
+let logs = [];
+
+const esc = value => String(value).replace(/[&<>"']/g, char => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+
+function currentAccount() {
+  return state.accounts.find(item => item.id === accountId) || state.accounts[0] || null;
+}
+function statsFor(id) {
+  return sessionStats.accounts.find(item => item.id === id) || {};
+}
+function durationText(startedAt) {
+  if (!startedAt) return 'Belum dibuka';
+  const seconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+  const hours = String(Math.floor(seconds / 3600)).padStart(2, '0');
+  const minutes = String(Math.floor((seconds % 3600) / 60)).padStart(2, '0');
+  const rest = String(seconds % 60).padStart(2, '0');
+  return hours + ':' + minutes + ':' + rest;
+}
+function addLog(message) {
+  logs.push({ time: new Date().toISOString(), message: String(message) });
+  logs = logs.slice(-100);
+  try { localStorage.setItem('azwa-pc-log', JSON.stringify(logs)); } catch {}
+  renderLogs();
+}
+function renderLogs() {
+  const output = logs.slice().reverse().map(item =>
+    '<div class="feed"><i></i><span>' + esc(item.message) +
+    ' <small>· ' + esc(new Date(item.time).toLocaleString('id-ID')) + '</small></span></div>'
+  ).join('') || '<p>Belum ada aktivitas lokal.</p>';
+  ['recent', 'allActivity', 'accountFeed'].forEach(id => { $(id).innerHTML = output; });
+}
+async function saveState() {
+  state = await window.azwa.saveSettings(state);
+  renderAll();
+}
+function applyTheme() {
+  document.body.dataset.theme = state.theme;
+  $('themeSelect').value = state.theme;
+}
+function renderSidebar() {
+  $('accountCountPill').textContent = state.accounts.length;
+  $('sidebarCount').textContent = state.accounts.length + '/10';
+  $('sidebarAccounts').innerHTML = state.accounts.map((item, index) => {
+    const stat = statsFor(item.id);
+    const status = stat.opened ? 'Workspace dibuka' : 'Belum dibuka';
+    return '<button class="account-nav-item ' + (page === 'account' && accountId === item.id ? 'active' : '') +
+      '" data-switch="' + esc(item.id) + '"><span class="mini-avatar">' +
+      String(index + 1).padStart(2, '0') + '</span><span class="account-nav-label"><b>' +
+      esc(item.name) + '</b><small>' + status + '</small></span><span class="nav-time">' +
+      (stat.opened ? '●' : '○') + '</span></button>';
+  }).join('') || '<p class="muted-small">Belum ada akun.</p>';
+  document.querySelectorAll('[data-switch]').forEach(button => {
+    button.onclick = () => openAccount(button.dataset.switch);
+  });
+}
+function renderCards() {
+  $('cards').innerHTML = state.accounts.map((item, index) => {
+    const stat = statsFor(item.id);
+    return '<button class="card" data-card="' + esc(item.id) + '">' +
+      '<div class="cardtop"><span class="avatar">' + String(index + 1).padStart(2, '0') +
+      '</span><span class="state">' + (stat.opened ? 'Workspace dibuka' : 'Belum dibuka') +
+      '</span></div><b>' + esc(item.name) + '</b><small>Profil sesi terpisah</small>' +
+      '<div class="cardbottom"><span>' + durationText(stat.openedAt) +
+      '</span><em>Pilih →</em></div></button>';
+  }).join('');
+  document.querySelectorAll('[data-card]').forEach(button => {
+    button.onclick = () => openAccount(button.dataset.card);
+  });
+}
+function renderUsage() {
+  const opened = sessionStats.accounts.filter(item => item.opened).length;
+  $('accountTotal').textContent = state.accounts.length + ' / 10';
+  $('openCount').textContent = opened + ' / ' + state.accounts.length;
+  $('totalTokens').textContent = '—';
+  $('verifiedCount').textContent = '—';
+  $('tokenSource').textContent = 'Belum ada sumber data token resmi';
+  $('usageRows').innerHTML = state.accounts.map(item => {
+    const stat = statsFor(item.id);
+    return '<div class="usage-row"><div class="usage-account"><b>' + esc(item.name) +
+      '</b><small>' + (stat.opened ? 'Workspace dibuka' : 'Belum dibuka') +
+      '</small></div><div class="usage-meter"><div class="usage-track"><div class="usage-fill" style="width:0%"></div></div>' +
+      '<small>Token: — · data Muse belum tersedia</small></div><div class="usage-time">' +
+      '<b>' + durationText(stat.openedAt) + '</b><small>durasi workspace</small></div></div>';
+  }).join('') || '<p class="muted-small">Tambahkan akun untuk mulai.</p>';
+}
+function renderRows() {
+  $('rows').innerHTML = state.accounts.map((item, index) =>
+    '<div class="accountrow"><b class="num">' + String(index + 1).padStart(2, '0') +
+    '</b><div class="account-row-main"><input data-name="' + esc(item.id) +
+    '" maxlength="48" value="' + esc(item.name) + '"><small>' +
+    (statsFor(item.id).opened ? 'Workspace dibuka · ' + durationText(statsFor(item.id).openedAt) : 'Belum dibuka') +
+    '</small></div><button class="ghost open-row" data-open="' + esc(item.id) + '">Buka</button></div>'
+  ).join('');
+  document.querySelectorAll('[data-open]').forEach(button => {
+    button.onclick = () => openAccount(button.dataset.open);
+  });
+}
+function renderMonitor() {
+  $('monitorRows').innerHTML = state.accounts.map(item => {
+    const stat = statsFor(item.id);
+    return '<div class="monitor-row"><b>' + esc(item.name) + '</b><span>' +
+      (stat.opened ? 'Workspace dibuka · ' + durationText(stat.openedAt) : 'Belum dibuka') +
+      '</span></div>';
+  }).join('') || '<p class="muted-small">Belum ada akun.</p>';
+}
+function renderAll() {
+  $('welcome').textContent = state.owner;
+  $('ownerInput').value = state.owner;
+  applyTheme();
+  renderSidebar();
+  renderCards();
+  renderRows();
+  renderUsage();
+  renderLogs();
+  if (page === 'monitor') renderMonitor();
+}
+function measureView() {
+  if (page !== 'account' || tab !== 'workspace') return;
+  const rect = $('museHost').getBoundingClientRect();
+  window.azwa.setViewBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
+}
+function pageLabel(next) {
+  return next === 'account' ? (currentAccount()?.name || 'Workspace') :
+    ({ dashboard: 'Dashboard', accounts: 'Accounts', monitor: 'Monitor',
+       activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
+       settings: 'Settings' }[next] || next);
+}
+function setPage(next) {
+  page = next;
+  document.querySelectorAll('.page').forEach(element => element.classList.remove('active'));
+  $('p-' + next).classList.add('active');
+  document.querySelectorAll('[data-page]').forEach(button =>
+    button.classList.toggle('active', button.dataset.page === next)
+  );
+  $('crumb').textContent = pageLabel(next);
+  if (next !== 'account') window.azwa.hideMuse();
+  if (next === 'account') requestAnimationFrame(measureView);
+  if (next === 'monitor') renderMonitor();
+  renderSidebar();
+}
+function showTab(which) {
+  tab = which;
+  document.querySelectorAll('[data-tab]').forEach(button =>
+    button.classList.toggle('active', button.dataset.tab === which)
+  );
+  $('workspaceCard').classList.toggle('hidden', which !== 'workspace');
+  $('accountActivity').classList.toggle('hidden', which !== 'activity');
+  $('accountSettings').classList.toggle('hidden', which !== 'settings');
+  if (which === 'settings') $('singleName').value = currentAccount()?.name || '';
+  if (which === 'workspace') requestAnimationFrame(measureView);
+  else window.azwa.hideMuse();
+}
+async function openAccount(id) {
+  const item = state.accounts.find(account => account.id === id);
+  if (!item) return;
+  accountId = id;
+  tab = 'workspace';
+  $('number').textContent = String(state.accounts.indexOf(item) + 1).padStart(2, '0');
+  $('accountTitle').textContent = item.name;
+  $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
+  $('placeholderName').textContent = item.name;
+  $('workTitle').textContent = item.name + ' · Muse Workspace';
+  showTab('workspace');
+  setPage('account');
+  const stat = statsFor(id);
+  $('pageStatus').textContent = stat.opened ? 'Mengaktifkan sesi akun…' : 'Membuka sesi akun…';
+  try {
+    await window.azwa.openAccount(id);
+    await refreshSessionStats();
+    $('accountState').textContent = 'Workspace dibuka · login belum diverifikasi';
+    $('placeholder').classList.add('hidden');
+    addLog('Beralih ke akun ' + item.name + '.');
+  } catch (error) {
+    $('pageStatus').textContent = 'Gagal membuka: ' + error.message;
+    $('accountState').textContent = 'Gagal membuka';
+  }
+}
+async function addAccount() {
+  if (state.accounts.length >= 10) {
+    alert('Maksimal 10 akun.');
+    return;
+  }
+  const name = prompt('Nama akun Muse baru:');
+  if (!name || !name.trim()) return;
+  const normalized = name.trim().slice(0, 48);
+  if (state.accounts.some(item => item.name.toLowerCase() === normalized.toLowerCase())) {
+    alert('Nama akun tersebut sudah ada.');
+    return;
+  }
+  const id = 'acct-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
+  state.accounts.push({ id, name: normalized });
+  await saveState();
+  addLog('Menambahkan akun ' + normalized + '.');
+}
+function formatClock() {
+  const date = new Date();
+  $('clock').textContent = date.toLocaleTimeString('id-ID');
+  $('date').textContent = date.toLocaleDateString('id-ID', {
+    weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+  });
+}
+async function refreshSessionStats() {
+  try {
+    sessionStats = await window.azwa.getSessionStats();
+    renderSidebar();
+    renderCards();
+    renderUsage();
+    renderRows();
+    if (page === 'monitor') renderMonitor();
+  } catch (error) {
+    console.error('Tidak dapat membaca status workspace:', error);
+  }
+}
+
+document.querySelectorAll('[data-page]').forEach(button => button.onclick = () => setPage(button.dataset.page));
+document.querySelectorAll('[data-goto]').forEach(button => button.onclick = () => setPage(button.dataset.goto));
+document.querySelectorAll('[data-tab]').forEach(button => button.onclick = () => showTab(button.dataset.tab));
+$('addAccount').onclick = addAccount;
+$('addAccountPage').onclick = addAccount;
+$('themeBtn').onclick = async () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  await saveState();
+  addLog('Mengganti tema.');
+};
+$('saveSettings').onclick = async () => {
+  state.owner = $('ownerInput').value.trim().slice(0, 40) || 'Admin';
+  state.theme = $('themeSelect').value === 'light' ? 'light' : 'dark';
+  await saveState();
+  addLog('Menyimpan pengaturan.');
+};
+$('saveNames').onclick = async () => {
+  document.querySelectorAll('[data-name]').forEach(input => {
+    const item = state.accounts.find(account => account.id === input.dataset.name);
+    if (item) item.name = input.value.trim().slice(0, 48) || item.name;
+  });
+  await saveState();
+  if (page === 'account') {
+    const item = currentAccount();
+    if (item) {
+      $('accountTitle').textContent = item.name;
+      $('workTitle').textContent = item.name + ' · Muse Workspace';
+      $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
+    }
+  }
+  addLog('Mengubah nama akun.');
+};
+$('saveSingle').onclick = async () => {
+  const item = currentAccount();
+  if (!item) return;
+  item.name = $('singleName').value.trim().slice(0, 48) || item.name;
+  await saveState();
+  $('accountTitle').textContent = item.name;
+  $('workTitle').textContent = item.name + ' · Muse Workspace';
+  addLog('Mengubah nama akun ' + item.name + '.');
+};
+$('openMuse').onclick = () => openAccount(accountId);
+$('openMuse2').onclick = () => openAccount(accountId);
+$('goBack').onclick = () => window.azwa.back();
+$('goForward').onclick = () => window.azwa.forward();
+$('reload').onclick = () => window.azwa.reload();
+$('clearLog').onclick = () => {
+  if (confirm('Hapus riwayat lokal AZWA?')) {
+    logs = [];
+    localStorage.removeItem('azwa-pc-log');
+    renderLogs();
+  }
+};
+window.azwa.onMuseStatus(async payload => {
+  if (payload.id === accountId) {
+    $('pageStatus').textContent = payload.state === 'loaded'
+      ? 'Muse selesai dimuat · login belum diverifikasi'
+      : (payload.detail || payload.state);
+  }
+  await refreshSessionStats();
+});
+new ResizeObserver(measureView).observe($('museHost'));
+window.addEventListener('resize', measureView);
+document.querySelectorAll('.page').forEach(element => element.addEventListener('scroll', measureView));
+
+(async () => {
+  try { state = await window.azwa.getSettings(); } catch (error) { console.error(error); }
+  try {
+    const stored = JSON.parse(localStorage.getItem('azwa-pc-log') || '[]');
+    if (Array.isArray(stored)) logs = stored.slice(-100);
+  } catch {}
+  try { sessionStats = await window.azwa.getSessionStats(); } catch {}
+  renderAll();
+  setPage('dashboard');
+  formatClock();
+  setInterval(formatClock, 1000);
+  setInterval(refreshSessionStats, 1000);
+})();
