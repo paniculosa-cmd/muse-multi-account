@@ -155,7 +155,7 @@ function httpsOnly(raw) {
   catch { return false; }
 }
 function partitionForAccount(id) {
-  const legacySlot = /^account-(\\d{2})$/.exec(id);
+  const legacySlot = /^account-(\d{2})$/.exec(id);
   return legacySlot
     ? 'persist:azwa-muse-account-' + legacySlot[1]
     : 'persist:azwa-canvas-' + id;
