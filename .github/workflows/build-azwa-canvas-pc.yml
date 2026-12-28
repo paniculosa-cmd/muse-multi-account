@@ -1,0 +1,47 @@
+name: Build AZWA CANVAS PC Portable
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+    steps:
+      - name: Check out AZWA CANVAS development branch
+        uses: actions/checkout@v4
+        with:
+          ref: azwa-canvas/development
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: AZWA-CANVAS/pc-app/package.json
+
+      - name: Install dependencies
+        working-directory: AZWA-CANVAS/pc-app
+        run: npm install --no-audit --no-fund
+
+      - name: Check JavaScript syntax
+        working-directory: AZWA-CANVAS/pc-app
+        shell: pwsh
+        run: |
+          node --check main.cjs
+          node --check preload.cjs
+          node --check renderer/renderer.js
+
+      - name: Build portable Windows executable
+        working-directory: AZWA-CANVAS/pc-app
+        run: npm run dist:win
+
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: AZWA-CANVAS-PC-Portable
+          path: AZWA-CANVAS/pc-app/dist/*.exe
+          if-no-files-found: error
+          retention-days: 14
