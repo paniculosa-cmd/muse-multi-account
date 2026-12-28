@@ -1,59 +1,249 @@
 'use strict';
-const {app,BrowserWindow,WebContentsView,ipcMain,session}=require('electron');
-const fs=require('node:fs');
-const path=require('node:path');
-const COUNT=10, MUSE_URL='https://muse.ai/';
-let win=null, active=null, bounds={x:250,y:160,width:900,height:600};
-const views=new Map();
-function defaults(){return {owner:'Admin',theme:'dark',accounts:Array.from({length:COUNT},(_,i)=>({name:'Account '+(i+1)}))};}
-function clean(s){
- const d=defaults(),a=Array.isArray(s?.accounts)?s.accounts:[];
- return {owner:typeof s?.owner==='string'?(s.owner.trim().slice(0,40)||'Admin'):'Admin',theme:s?.theme==='light'?'light':'dark',
- accounts:d.accounts.map((v,i)=>({name:typeof a[i]?.name==='string'?(a[i].name.trim().slice(0,48)||v.name):v.name}))};
+const { app, BrowserWindow, WebContentsView, ipcMain, session } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const MAX_ACCOUNTS = 10;
+const MUSE_URL = 'https://muse.ai/';
+let win = null;
+let activeId = null;
+let bounds = { x: 250, y: 160, width: 900, height: 600 };
+const views = new Map();
+const openedAt = new Map();
+const statusById = new Map();
+
+function defaults() {
+  return {
+    owner: 'Admin',
+    theme: 'dark',
+    accounts: [
+      { id: 'panic', name: 'Panic' },
+      { id: 'kero', name: 'Kero' }
+    ]
+  };
 }
-function settingsFile(){return path.join(app.getPath('userData'),'settings.json');}
-function readSettings(){try{return clean(JSON.parse(fs.readFileSync(settingsFile(),'utf8')));}catch{return defaults();}}
-function saveSettings(value){const data=clean(value),file=settingsFile(),tmp=file+'.tmp';fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(tmp,JSON.stringify(data,null,2),{encoding:'utf8',mode:0o600});fs.renameSync(tmp,file);return data;}
-function status(index,state,detail=''){if(win&&!win.isDestroyed())win.webContents.send('muse:status',{index,state,detail});}
-function httpsOnly(raw){try{return new URL(raw).protocol==='https:';}catch{return false;}}
-function createView(index){
- if(views.has(index))return views.get(index);
- const partition='persist:azwa-muse-account-'+String(index+1).padStart(2,'0'),ses=session.fromPartition(partition);
- ses.setPermissionRequestHandler((_wc,_permission,cb)=>cb(false));ses.setPermissionCheckHandler(()=>false);
- const view=new WebContentsView({webPreferences:{partition,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false,webviewTag:false,spellcheck:true}});
- view.setBackgroundColor('#ffffff');view.setBounds(bounds);view.setVisible(false);
- const wc=view.webContents;
- wc.setWindowOpenHandler(({url})=>httpsOnly(url)?{action:'allow',overrideBrowserWindowOptions:{width:980,height:760,autoHideMenuBar:true,webPreferences:{partition,nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,allowRunningInsecureContent:false}}}:{action:'deny'});
- wc.on('will-navigate',(e,url)=>{if(!httpsOnly(url))e.preventDefault();});
- wc.on('did-start-loading',()=>status(index,'loading','Memuat Muse…'));
- wc.on('did-finish-load',()=>status(index,'loaded','Halaman selesai dimuat. Status login belum diverifikasi.'));
- wc.on('did-fail-load',(_e,code,desc,_url,mainFrame)=>{if(mainFrame&&code!==-3)status(index,'error',desc+' ('+code+')');});
- wc.on('render-process-gone',()=>status(index,'error','Proses halaman berhenti. Coba muat ulang.'));
- views.set(index,view);win.contentView.addChildView(view);wc.loadURL(MUSE_URL).catch(err=>status(index,'error',err.message));return view;
+function cleanId(value, fallback) {
+  return typeof value === 'string' && /^[a-zA-Z0-9_-]{1,40}$/.test(value)
+    ? value : fallback;
 }
-function hideViews(){for(const v of views.values())v.setVisible(false);active=null;}
-function createWindow(){
- win=new BrowserWindow({width:1480,height:920,minWidth:1040,minHeight:700,title:'AZWA CANVAS',autoHideMenuBar:true,backgroundColor:'#0c0a14',
- webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true}});
- win.webContents.on('will-navigate',(e,url)=>{if(!url.startsWith('file://'))e.preventDefault();});win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
- win.loadFile(path.join(__dirname,'renderer','index.html'));
- win.on('resize',()=>{if(active!==null)views.get(active)?.setBounds(bounds);});
- win.on('closed',()=>{for(const v of views.values())if(!v.webContents.isDestroyed())v.webContents.close();views.clear();win=null;});
+function clean(value) {
+  const base = defaults();
+  const raw = Array.isArray(value?.accounts) ? value.accounts : base.accounts;
+  const unique = new Set();
+  const accounts = [];
+  for (let i = 0; i < raw.length && accounts.length < MAX_ACCOUNTS; i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const fallbackId = 'account-' + String(i + 1).padStart(2, '0');
+    const id = cleanId(item.id, fallbackId);
+    if (unique.has(id)) continue;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 48) : '';
+    // Migrate the old ten empty placeholder slots to a short configured list.
+    if (!name || /^account\s+\d+$/i.test(name)) continue;
+    unique.add(id);
+    accounts.push({ id, name });
+  }
+  return {
+    owner: typeof value?.owner === 'string' ? (value.owner.trim().slice(0, 40) || 'Admin') : 'Admin',
+    theme: value?.theme === 'light' ? 'light' : 'dark',
+    accounts: accounts.length ? accounts : base.accounts
+  };
 }
-ipcMain.handle('settings:get',()=>readSettings());ipcMain.handle('settings:save',(_e,value)=>saveSettings(value));
-ipcMain.handle('muse:open-account',(e,index)=>{
- if(!win||e.sender!==win.webContents)throw new Error('Permintaan tidak sah.');
- if(!Number.isInteger(index)||index<0||index>=COUNT)throw new Error('Akun tidak valid.');
- hideViews();const view=createView(index);view.setBounds(bounds);view.setVisible(true);active=index;status(index,'opening','Workspace Muse dibuka dengan profil sesi terpisah.');
- return {index,partition:'account-'+String(index+1).padStart(2,'0')};
+function settingsFile() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+function readSettings() {
+  try { return clean(JSON.parse(fs.readFileSync(settingsFile(), 'utf8'))); }
+  catch { return defaults(); }
+}
+function saveSettings(value) {
+  const data = clean(value);
+  const file = settingsFile();
+  const temporary = file + '.tmp';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(temporary, JSON.stringify(data, null, 2), { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(temporary, file);
+  return data;
+}
+function currentAccountIds() {
+  return new Set(readSettings().accounts.map(account => account.id));
+}
+function status(id, state, detail = '') {
+  statusById.set(id, { id, state, detail, updatedAt: Date.now() });
+  if (win && !win.isDestroyed()) win.webContents.send('muse:status', { id, state, detail, updatedAt: Date.now() });
+}
+function getSessionStats() {
+  const configured = readSettings().accounts;
+  return {
+    activeId,
+    accounts: configured.map(account => {
+      const id = account.id;
+      return {
+        id,
+        opened: views.has(id),
+        active: activeId === id,
+        openedAt: openedAt.get(id) || null,
+        state: statusById.get(id)?.state || (views.has(id) ? 'opened' : 'not-opened'),
+        detail: statusById.get(id)?.detail || ''
+      };
+    })
+  };
+}
+function httpsOnly(raw) {
+  try { return new URL(raw).protocol === 'https:'; }
+  catch { return false; }
+}
+function createView(id) {
+  if (views.has(id)) return views.get(id);
+  const partition = 'persist:azwa-canvas-' + id;
+  const accountSession = session.fromPartition(partition);
+  accountSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  accountSession.setPermissionCheckHandler(() => false);
+
+  const view = new WebContentsView({
+    webPreferences: {
+      partition,
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false,
+      spellcheck: true
+    }
+  });
+  view.setBackgroundColor('#ffffff');
+  view.setBounds(bounds);
+  view.setVisible(false);
+
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(({ url }) => httpsOnly(url)
+    ? {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 980,
+          height: 760,
+          autoHideMenuBar: true,
+          webPreferences: {
+            partition,
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: true,
+            webSecurity: true,
+            allowRunningInsecureContent: false
+          }
+        }
+      }
+    : { action: 'deny' });
+  contents.on('will-navigate', (event, url) => {
+    if (!httpsOnly(url)) event.preventDefault();
+  });
+  contents.on('did-start-loading', () => status(id, 'loading', 'Memuat Muse…'));
+  contents.on('did-finish-load', () => status(id, 'loaded', 'Halaman Muse selesai dimuat. Login belum diverifikasi.'));
+  contents.on('did-fail-load', (_event, code, description, _url, mainFrame) => {
+    if (mainFrame && code !== -3) status(id, 'error', description + ' (' + code + ')');
+  });
+  contents.on('render-process-gone', () => status(id, 'error', 'Proses halaman berhenti. Coba muat ulang.'));
+  views.set(id, view);
+  win.contentView.addChildView(view);
+  contents.loadURL(MUSE_URL).catch(error => status(id, 'error', error.message));
+  return view;
+}
+function hideViews() {
+  for (const view of views.values()) view.setVisible(false);
+  activeId = null;
+}
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1480,
+    height: 920,
+    minWidth: 1040,
+    minHeight: 700,
+    title: 'AZWA CANVAS',
+    autoHideMenuBar: true,
+    backgroundColor: '#0c0a14',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.cjs'),
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true
+    }
+  });
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) event.preventDefault();
+  });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.on('resize', () => {
+    if (activeId !== null) views.get(activeId)?.setBounds(bounds);
+  });
+  win.on('closed', () => {
+    for (const view of views.values()) {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }
+    views.clear();
+    win = null;
+  });
+}
+
+ipcMain.handle('settings:get', () => readSettings());
+ipcMain.handle('settings:save', (_event, value) => saveSettings(value));
+ipcMain.handle('muse:session-stats', () => getSessionStats());
+ipcMain.handle('muse:open-account', (event, id) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  if (typeof id !== 'string' || !currentAccountIds().has(id)) throw new Error('Akun tidak terdaftar.');
+  hideViews();
+  const view = createView(id);
+  view.setBounds(bounds);
+  view.setVisible(true);
+  activeId = id;
+  if (!openedAt.has(id)) openedAt.set(id, Date.now());
+  status(id, 'opened', 'Workspace aktif di dalam AZWA CANVAS. Login belum diverifikasi.');
+  return { id, partition: 'azwa-canvas-' + id };
 });
-ipcMain.handle('muse:hide',e=>{if(!win||e.sender!==win.webContents)return false;hideViews();return true;});
-ipcMain.on('muse:set-bounds',(e,r)=>{
- if(!win||e.sender!==win.webContents||active===null||!r)return;
- const v=['x','y','width','height'].map(k=>Number(r[k]));if(!v.every(Number.isFinite))return;
- const [x,y,w,h]=v,size=win.getContentBounds();if(w<160||h<120||x<0||y<0||x>size.width||y>size.height)return;
- bounds={x:Math.round(x),y:Math.round(y),width:Math.max(1,Math.round(Math.min(w,size.width-x))),height:Math.max(1,Math.round(Math.min(h,size.height-y)))};views.get(active)?.setBounds(bounds);
+ipcMain.handle('muse:hide', event => {
+  if (!win || event.sender !== win.webContents) return false;
+  hideViews();
+  return true;
 });
-for(const [channel,fn] of [['muse:back',wc=>{if(wc.canGoBack())wc.goBack();}],['muse:forward',wc=>{if(wc.canGoForward())wc.goForward();}],['muse:reload',wc=>wc.reload()]])ipcMain.handle(channel,e=>{if(!win||e.sender!==win.webContents||active===null)return false;const wc=views.get(active)?.webContents;if(!wc)return false;fn(wc);return true;});
-app.whenReady().then(()=>{app.setAppUserModelId('id.azwacanvas.pc');app.setName('AZWA CANVAS');createWindow();app.on('activate',()=>{if(BrowserWindow.getAllWindows().length===0)createWindow();});});
-app.on('window-all-closed',()=>{if(process.platform!=='darwin')app.quit();});
+ipcMain.on('muse:set-bounds', (event, rect) => {
+  if (!win || event.sender !== win.webContents || activeId === null || !rect) return;
+  const values = ['x', 'y', 'width', 'height'].map(key => Number(rect[key]));
+  if (!values.every(Number.isFinite)) return;
+  const [x, y, width, height] = values;
+  const size = win.getContentBounds();
+  if (width < 160 || height < 120 || x < 0 || y < 0 || x > size.width || y > size.height) return;
+  bounds = {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.max(1, Math.round(Math.min(width, size.width - x))),
+    height: Math.max(1, Math.round(Math.min(height, size.height - y)))
+  };
+  views.get(activeId)?.setBounds(bounds);
+});
+for (const [channel, action] of [
+  ['muse:back', contents => { if (contents.canGoBack()) contents.goBack(); }],
+  ['muse:forward', contents => { if (contents.canGoForward()) contents.goForward(); }],
+  ['muse:reload', contents => contents.reload()]
+]) {
+  ipcMain.handle(channel, event => {
+    if (!win || event.sender !== win.webContents || activeId === null) return false;
+    const contents = views.get(activeId)?.webContents;
+    if (!contents) return false;
+    action(contents);
+    return true;
+  });
+}
+
+app.whenReady().then(() => {
+  app.setAppUserModelId('id.azwacanvas.pc');
+  app.setName('AZWA CANVAS');
+  createWindow();
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit();
+});
