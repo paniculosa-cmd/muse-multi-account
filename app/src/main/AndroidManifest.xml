@@ -1,0 +1,25 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:allowBackup="false"
+        android:label="Muse Multi Account"
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="false">
+        <activity android:name=".Account1Activity" android:exported="false" android:process=":muse_account_1" />
+        <activity android:name=".Account2Activity" android:exported="false" android:process=":muse_account_2" />
+        <activity android:name=".Account3Activity" android:exported="false" android:process=":muse_account_3" />
+        <activity android:name=".Account4Activity" android:exported="false" android:process=":muse_account_4" />
+        <activity android:name=".Account5Activity" android:exported="false" android:process=":muse_account_5" />
+        <activity android:name=".Account6Activity" android:exported="false" android:process=":muse_account_6" />
+        <activity android:name=".Account7Activity" android:exported="false" android:process=":muse_account_7" />
+        <activity android:name=".Account8Activity" android:exported="false" android:process=":muse_account_8" />
+        <activity android:name=".Account9Activity" android:exported="false" android:process=":muse_account_9" />
+        <activity android:name=".Account10Activity" android:exported="false" android:process=":muse_account_10" />
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
