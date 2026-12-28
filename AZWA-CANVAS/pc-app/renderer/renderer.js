@@ -237,7 +237,8 @@ function findTeamMentions(brief) {
       new RegExp('\\baccount\\s*(?:#|no\\.?\\s*)?0?' + ordinal + '\\b', 'gi')
     ];
     const roleName = normalizeText(role);
-    if (roleName.length >= 3) {
+    const explicitBossRole = /\b(?:sebagai|role|jabatan)\s+bos\b/i.test(text);
+    if (roleName.length >= 3 && (roleName !== 'bos' || explicitBossRole)) {
       const escaped = roleName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
       patterns.push(new RegExp('\\b' + escaped + '\\b', 'gi'));
     }
