@@ -525,6 +525,7 @@ ipcMain.handle('muse:session-stats', () => getSessionStats());
 ipcMain.handle('ai-team:preview', async (event, payload) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   const agents = Array.isArray(payload?.agents) ? payload.agents.slice(0, MAX_ACCOUNTS) : [];
+  if (!agents.length) throw new Error('Pilih minimal satu anggota tim.');
   const output = [];
   const previewId = crypto.randomUUID();
   for (const agent of agents) {
