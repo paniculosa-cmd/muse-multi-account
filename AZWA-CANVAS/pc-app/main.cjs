@@ -403,11 +403,13 @@ ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
     const text = norm(document.body?.innerText || '');
     const lower = text.toLowerCase();
     const additionalIndex = lower.lastIndexOf('additional tokens');
-    if (additionalIndex < 0 || !/(settings|usage)/i.test(text) || !/(week|weekly)/i.test(text)) return null;
+    if (additionalIndex < 0 || !/(week|weekly)/i.test(text)) return null;
     const before = text.slice(0, additionalIndex);
     const after = text.slice(additionalIndex);
-    const weekMatch = before.match(/(?:week|weekly limit)[^%]{0,90}?([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i) || before.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
-    const resetMatch = before.match(/(?:weekly limit resets(?: on)?|resets?)\\s+([^.;·|]{1,60})/i);
+    const weekIndex = lower.lastIndexOf('week', additionalIndex);
+    const weeklyText = weekIndex >= 0 ? text.slice(weekIndex, additionalIndex) : before;
+    const weekMatch = weeklyText.match(/(?:week|weekly limit)[^%]{0,90}?([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i) || weeklyText.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
+    const resetMatch = weeklyText.match(/(?:weekly limit resets(?: on)?|resets?)\\s+([^.;·|]{1,60})/i);
     const extraBalance = after.match(/([0-9][0-9,.]*\\s*(?:[KMBT]|million|billion|trillion)?\\s*tokens?\\s*(?:remaining|left))/i);
     const extraPercent = after.match(/([0-9]{1,3}(?:[.,][0-9]+)?)\\s*%\\s*used/i);
     const planMatch = before.match(/\\b(Free plan|Power plan|Maximum plan|Free|Power|Maximum)\\b/i);
@@ -424,8 +426,7 @@ ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
       resetText: resetMatch ? norm(resetMatch[1]) : null,
       source: 'Muse Settings > General > Usage', checkedAt: Date.now() };
   };
-  let result = parseUsage();
-  if (result) return result;
+  let result = null;
   const menuOpened = await clickAndWait(['menu', 'open menu', 'navigation menu', 'main menu']);
   if (!menuOpened) return { available: false, reason: 'Menu Muse tidak ditemukan pada halaman latar.' };
   const settingsOpened = await clickAndWait(['settings', 'open settings']);
