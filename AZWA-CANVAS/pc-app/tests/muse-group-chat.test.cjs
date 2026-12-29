@@ -107,7 +107,7 @@ function fixtureHtml(options = {}) {
   return '<!doctype html><html><head><meta charset="utf-8"><title>Muse Chat fixture</title></head><body>' +
     '<main id="muse-main"><h1>Chat</h1><div id="history" role="log" style="min-height:80px" data-initial-history-motion="' + historyMotion + '"></div>' +
     '<section id="chat-log" data-conversation-id="fixture-thread">' + reusableRows + '</section></main>' +
-    '<div id="new-chat-actions">' + newChatButtons + '</div>' +
+    '<div id="new-chat-actions">' + backToMainButton + newChatButtons + '</div>' +
     '<section id="composer-portal"><div class="editor-wrap"><textarea aria-label="Message" placeholder="Message" ' + composerAttr + '></textarea></div></section>' +
     '<div id="global-actions">' + send + '</div>' +
     '<script>' +
