@@ -279,7 +279,7 @@ async function readVisibleMuseEmail(view) {
     '      for (const key of ["aria-label","title","alt"]) { const value=node.getAttribute?.(key); if(value) values.push(value); }',
     '    }',
     '  }',
-    '  const matches = values.join(" ").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\\\.[A-Z]{2,}/ig) || [];',
+    '  const matches = values.join(" ").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/ig) || [];',
     '  return matches.length ? matches[0].toLowerCase() : "";',
     '})()'
   ].join('\n');
@@ -292,9 +292,9 @@ async function readVisibleMuseEmail(view) {
 }
 function emailDisplayName(email) {
   const local = String(email || '').split('@')[0] || '';
-  const cleaned = local.replace(/[._+-]+/g, ' ').replace(/\\d+$/g, '').trim();
+  const cleaned = local.replace(/[._+-]+/g, ' ').replace(/\d+$/g, '').trim();
   if (!cleaned) return '';
-  return cleaned.split(/\\s+/).map(part => part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : '').join(' ');
+  return cleaned.split(/\s+/).map(part => part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : '').join(' ');
 }
 function resolveGroupDisplayName(account, email) {
   if (account.nameMode !== 'auto' && account.name) return account.name;
