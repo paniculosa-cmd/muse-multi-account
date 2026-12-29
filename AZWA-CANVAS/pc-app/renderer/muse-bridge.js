@@ -126,7 +126,8 @@
       oldKey: messageKey(user),
       oldText: norm(user?.innerText),
       ids: new Set(allUsers.map(messageKey).filter(Boolean)),
-      nodes: new Set(allUsers),
+      nodes: new Set(all(document, userSelector + "," + genericMessageSelector)),
+      nodeTexts: new Map(all(document, userSelector + "," + genericMessageSelector).map(node => [node, messageBodyText(node)])),
       count: users.length,
     };
   }
@@ -176,22 +177,55 @@
       return true;
     return false;
   }
+  function matchingUserMessage(a, text) {
+    const target = norm(text);
+    const explicit = all(document, userSelector).filter(visible);
+    const lastExplicit = explicit.at(-1);
+    if (lastExplicit && messageBodyText(lastExplicit) === target &&
+        (lastExplicit !== a.user || norm(a.oldText) !== target)) return lastExplicit;
+    const generic = all(document, genericMessageSelector).filter(node => {
+      if (!visible(node) || messageBodyText(node) !== target) return false;
+      const previousText = a.nodeTexts?.get(node);
+      return !a.nodes?.has(node) || previousText !== target;
+    });
+    if (!generic.length) return null;
+    return generic.sort((left, right) => {
+      const l = left.getBoundingClientRect(), r = right.getBoundingClientRect();
+      return (l.width * l.height) - (r.width * r.height);
+    })[0];
+  }
+  function matchingAssistantReply(user, prompt) {
+    if (!user) return null;
+    const explicit = all(document, assistantSelector).filter(node =>
+      visible(node) && !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
+    );
+    if (explicit.length) return explicit.at(-1);
+    const generic = all(document, genericMessageSelector).filter(node => {
+      if (!visible(node)) return false;
+      if (!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      const value = messageBodyText(node);
+      if (!value || value === norm(prompt)) return false;
+      const role = [
+        node.getAttribute("data-message-author-role"),
+        node.getAttribute("data-message-role"),
+        node.getAttribute("data-role"),
+        node.getAttribute("data-author"),
+        node.getAttribute("aria-label")
+      ].join(" ").toLowerCase();
+      if (/user|human|anda|you/.test(role)) return false;
+      return true;
+    });
+    if (!generic.length) return null;
+    return generic.at(-1);
+  }
   function newMessage(a, text, files = null) {
     const ctxEditor = a.editor?.isConnected ? a.editor : composer();
     if (!sameContext(a, ctxEditor)) return false;
-    const users = all(document, userSelector).filter(visible),
-      latest = users.at(-1);
-    if (!latest || latest === a.user || a.nodes?.has(latest)) return false;
+    const latest = matchingUserMessage(a, text);
+    if (!latest) return false;
     const hasFiles = !!(files && files.length);
     if (hasFiles && !hasMessageAttachment(latest, files)) return false;
-    const target = norm(text);
-    const textMatches =
-      norm(latest.innerText) === target ||
-      (hasFiles && messageBodyText(latest) === target);
-    if (!textMatches) return false;
-    const id = messageKey(latest);
-    if (id) return !a.ids.has(id);
-    return users.length > a.count && (!a.user || users.includes(a.user));
+    return true;
   }
   function inspect(req) {
     pruneJob(true);
@@ -965,13 +999,9 @@
       if (!job.confirmed || !newMessage(job, job.text, job.files)) {
         return { state: "interrupted", response: "" };
       }
-      const user = last(userSelector);
+      const user = matchingUserMessage(job, job.text) || last(userSelector);
       if (!user) return { state: "waiting", response: "" };
-      const replies = all(document, assistantSelector).filter((node) =>
-        visible(node) &&
-        !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
-      );
-      const latest = replies.at(-1);
+      const latest = matchingAssistantReply(user, job.text);
       const response = clean(messageBodyText(latest)).slice(0, 12000);
       const busy =
         !!last('[data-status=streaming],[data-status=working],[data-testid="stop-button"],[data-testid="stop-generating"]') ||
