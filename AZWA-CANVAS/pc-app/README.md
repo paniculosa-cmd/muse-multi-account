@@ -2,74 +2,68 @@
 
 Local-first Windows portable workspace derived from Ruang Muse v1.3.1 under GPL-3.0.
 
-## v0.8.0: Chat grup — all logged-in Muse accounts reply
+## v0.9.0: Muse group chat compatibility and layout fix
 
-The old role-planner screen is replaced by one persistent group discussion space.
+- Broaden Muse composer discovery to recognize textareas, text inputs, contenteditable editors, accessible textboxes, and editors inside open Shadow DOM roots.
+- Score likely chat composers from visible labels, form context, class and test-id hints; exclude password, email, OTP, search, comment, and feedback fields.
+- When DOM message-role attributes are missing, detect the exact newly submitted user message through visible message containers and associate the following assistant response with it.
+- Add stable fallback account/thread context based on the isolated Muse session, route and visible conversation heading when Muse omits data-account/data-thread attributes.
+- Add a read-only diagnostic report for visible input candidates when preflight cannot recognize the composer.
+- Remove the redundant "LOCAL GROUP CHAT" label and hide the workspace breadcrumb while Chat grup is open, moving the title higher.
 
-### User experience
+These are compatibility improvements based on the user's report that v0.8.0 found no composer in either account. They are not yet proof of successful live sends or replies. If Muse changes its current DOM structure again, AZWA will report the visible input candidates and skip sending rather than type into an uncertain field.
 
-- The page is named **Chat grup** by default; the pencil button renames it. The title is stored locally in AZWA settings.
-- One composer stays at the bottom of the window.
-- Press **Enter** to send. Press **Shift+Enter** to add a new line.
-- A user message is sent unchanged to every configured Muse account whose own persistent session is signed in and whose current chat composer/thread passes preflight.
-- Every ready account answers independently. Responses appear under that account's display name in the same group timeline.
-- Logged-out or unready accounts are skipped and shown with the reason. AZWA does not silently send to an account with a missing login, uncertain destination, unsubmitted draft/attachment, unresolved approval, or ambiguous composer.
-- Account display names manually set in Accounts have priority (for example Panic and Kero). New accounts can be added with an empty name to enable automatic naming. AZWA attempts to read an email visible in the signed-in Muse page's profile/navigation area and formats its local part as a display name (e.g. `andika-pratama@gmail.com` -> `Andika Pratama`). If Muse does not expose the email in visible UI, the configured fallback label remains and can be renamed manually.
-- Group messages and replies are stored locally in the app window's local storage. They are not uploaded to an AZWA server.
+## v0.8.0: Chat grup
 
-### Sending and response safety
+The former role-based planner is replaced by a single group discussion room.
 
-- Each configured account is checked using its own persistent Electron session partition.
-- The reviewed upstream Ruang Muse v1.3.1 bridge is used only on top-level `https://muse.ai` / `https://www.muse.ai` pages, with its randomized slot/probe/proof/nonce handshake.
-- The exact same text is sent separately to each ready account. Each send is checked for an explicit Muse delivery confirmation.
-- Replies are collected only after the exact submitted user message appears in the corresponding account conversation and the answer becomes stable.
-- If delivery becomes uncertain, the account's reply is interrupted, or the UI changes, AZWA shows the failure and does not retry automatically.
-- Account sessions and message histories in Muse remain separate. AZWA only presents the outgoing question and account replies together in the local group view.
+- The title defaults to Chat grup and can be renamed with the pencil button; the name is stored locally.
+- The message composer stays at the bottom.
+- Enter sends; Shift+Enter inserts a new line.
+- The same user prompt is sent separately to every configured account whose own persistent Muse session is signed in and whose current Chat page and composer pass preflight.
+- Each account replies independently. Replies appear in one AZWA timeline, labelled with that account's display name.
+- Accounts that are signed out, have a draft/attachment, are waiting on approval, or do not expose a verifiable chat composer/thread are skipped with an explanation.
+- Manually named accounts such as Panic and Kero keep their custom names.
+- New accounts may be added with a blank display name to enable auto-name mode. AZWA tries to read an email visibly shown in Muse's profile/navigation area and formats the local part as a friendly display name (e.g. `andika-pratama@gmail.com` -> `Andika Pratama`). If Muse does not show an email in the visible page, the configured fallback label remains and can be edited manually.
+- Group messages and responses are kept locally in app storage; no AZWA cloud server receives them.
 
-## Account roles and names
+## Sending and response safety
 
-- The ten optional role labels remain available in Accounts for organizing the accounts, but group chat does not select only named roles: every logged-in account that passes preflight receives the same question.
-- Manually named accounts keep their custom names.
-- New accounts added with an empty name use the auto-name mode and attempt to derive a friendly display name from the visible Muse email.
-- Changing the account name in Accounts switches it to manual-name mode.
-
-## v0.6.0: quota dashboard
-
-- Per-account quota cards show weekly usage, reset date, Additional tokens, and last retrieved time.
-- Manual and 5-minute automatic checks are available.
-- The hidden checker uses each account's existing persistent session and reads the visible Settings > General > Usage screen; no private API or cookies are accessed.
+- Each configured account uses its own persistent Electron session partition.
+- Panic and Kero continue using the legacy partitions from earlier builds.
+- The reviewed upstream Ruang Muse v1.3.1 bridge is only used on top-level `https://muse.ai` / `https://www.muse.ai` pages with a randomized slot/probe/proof/nonce handshake.
+- Before sending, AZWA verifies the authenticated page, chat composer, current context, unsent draft/attachments, and pending approval cards.
+- The exact same text is sent separately to every account that passes preflight.
+- Delivery is confirmed in each account conversation before AZWA waits for a response.
+- Responses are accepted only when the exact just-submitted user prompt is found and the assistant answer becomes stable.
+- Uncertain sends are never automatically retried. Failed or unready accounts are shown in the group chat.
 
 ## Full workspace and account switching
 
 - Muse fills the content area while the account sidebar remains visible for switching.
-- Each account uses its own persistent Electron session partition.
-- Panic and Kero retain the legacy partitions from earlier desktop builds.
+- Each account has an isolated session partition.
+- Updating the portable EXE without deleting AppData should preserve sessions, provided the application identity, data directory, account IDs and partition names remain unchanged. Muse may still expire sessions or request reauthentication.
 
-## App updates without Muse re-login
-
-Updating the portable EXE without deleting app data should preserve the sessions, provided the application identity, app data directory, account IDs, and partition names remain unchanged. Muse can still expire sessions or request reauthentication.
-
-## Privacy and safety
+## Privacy and workplace use
 
 - AZWA does not ask for Muse passwords in its own forms.
-- Account sessions remain separate.
-- The AI bridge is used only on Muse's own origin.
-- No AZWA cloud backend receives prompts or responses.
-- The local group chat history is stored only on the device.
-- Do not run the app if workplace IT policy prohibits portable applications.
+- It does not read or transfer cookies, passwords, bearer tokens or authentication secrets.
+- Auto-name mode reads only email text visibly exposed in the Muse profile/navigation UI.
+- Group history is stored locally.
+- Do not run portable applications if workplace IT policy prohibits them.
 
 ## Validation checklist
 
-1. Build v0.8.0 and open it over the previous version without deleting AppData.
+1. Build v0.9.0 and replace the portable EXE without deleting AppData.
 2. Confirm Panic and Kero remain logged in.
-3. Rename the group with the pencil button and restart the app to verify the title persists.
-4. Type a short prompt and press Enter. Verify both logged-in accounts receive the exact same prompt and reply under their own name.
-5. Verify Shift+Enter inserts a new line without sending.
-6. Add another account without a display name, sign in, and check whether Muse exposes its email for auto-name display.
-7. Sign out one account and verify it is skipped while other logged-in accounts still answer.
-8. Verify that a draft/attachment or an uncertain send is not overwritten or automatically resent.
+3. Open each Muse account and leave it on the main Chat page.
+4. Ask a short test question in AZWA Chat grup and verify both accounts receive the exact prompt.
+5. Verify each response appears under the right account name.
+6. Test one signed-out account and confirm only that account is skipped.
+7. Test Enter and Shift+Enter.
+8. Rename the group and restart AZWA to verify the title persists.
 
-Media Downloader, Broadcast, Skill transfer, backup, and additional proxy/job metrics are separate features and are not enabled by this Chat grup update.
+**Validation boundary:** JavaScript syntax and source-level planner/name logic are checked. A successful live Muse send/response cycle has not yet been proven. A Muse UI change may trigger a safe preflight or response-detection failure.
 
 ## License and upstream
 
