@@ -20,6 +20,9 @@ let win = null;
 let activeId = null;
 let bounds = { x: 250, y: 160, width: 900, height: 600 };
 const views = new Map();
+// Group threads use isolated WebContentsViews that share only the account's
+// authenticated session partition; they never navigate the account's main workspace.
+const groupViews = new Map();
 const openedAt = new Map();
 const statusById = new Map();
 const tokenUsageById = new Map();
