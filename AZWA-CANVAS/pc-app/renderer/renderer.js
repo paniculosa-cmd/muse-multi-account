@@ -579,7 +579,6 @@ async function restoreGroupRoom(roomId) {
   try {
     state = await window.azwa.archiveGroupChat(roomId, false);
     if (activeGroupChatId === roomId) showArchivedRooms = false;
-    else showArchivedRooms = false;
     addLog('Memulihkan ruang Chat grup: ' + room.title + '.');
     renderGroupChat();
   } catch (error) {
@@ -919,6 +918,7 @@ document.querySelectorAll('.page').forEach(element => element.addEventListener('
   } catch {}
   try {
     activeGroupChatId = state.activeGroupChatId || state.groupChats?.[0]?.id || 'group-main';
+    showArchivedRooms = !!state.groupChats?.find(room => room.id === activeGroupChatId)?.archived;
     const storedMessages = readGroupRoomMessages(activeGroupChatId);
     groupMessages = storedMessages.slice(-250);
   } catch {}
