@@ -1,26 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.INTERNET" />
-    <application
-        android:allowBackup="false"
-        android:usesCleartextTraffic="false"
-        android:label="ZYA"
-        android:icon="@drawable/ic_zya"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <activity android:name=".Account1Activity" android:exported="false" android:process=":account1" />
-        <activity android:name=".Account2Activity" android:exported="false" android:process=":account2" />
-        <activity android:name=".Account3Activity" android:exported="false" android:process=":account3" />
-        <activity android:name=".Account4Activity" android:exported="false" android:process=":account4" />
-        <activity android:name=".Account5Activity" android:exported="false" android:process=":account5" />
-        <activity android:name=".Account6Activity" android:exported="false" android:process=":account6" />
-        <activity android:name=".Account7Activity" android:exported="false" android:process=":account7" />
-        <activity android:name=".Account8Activity" android:exported="false" android:process=":account8" />
-        <activity android:name=".Account9Activity" android:exported="false" android:process=":account9" />
-        <activity android:name=".Account10Activity" android:exported="false" android:process=":account10" />
-        <activity android:name=".MainActivity" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="ZYA" android:icon="@drawable/ic_zya" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".ChatActivity" android:exported="false"/>
+        <activity android:name=".ArchiveActivity" android:exported="false"/>
+        <activity android:name=".UsageActivity" android:exported="false"/>
+        <activity android:name=".Account1Activity" android:exported="false" android:process=":account1"/>
+        <activity android:name=".Account2Activity" android:exported="false" android:process=":account2"/>
+        <activity android:name=".Account3Activity" android:exported="false" android:process=":account3"/>
+        <activity android:name=".Account4Activity" android:exported="false" android:process=":account4"/>
+        <activity android:name=".Account5Activity" android:exported="false" android:process=":account5"/>
+        <activity android:name=".Account6Activity" android:exported="false" android:process=":account6"/>
+        <activity android:name=".Account7Activity" android:exported="false" android:process=":account7"/>
+        <activity android:name=".Account8Activity" android:exported="false" android:process=":account8"/>
+        <activity android:name=".Account9Activity" android:exported="false" android:process=":account9"/>
+        <activity android:name=".Account10Activity" android:exported="false" android:process=":account10"/>
+        <activity android:name=".MainActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
     </application>
 </manifest>
