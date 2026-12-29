@@ -92,10 +92,14 @@ function fixtureHtml(options = {}) {
       '<div data-message-item="true" data-message-role="assistant" data-message-id="reused-' + id + '" data-reusable="true"><div class="prose">Jawaban lama ' + (index + 1) + '</div></div>'
     ).join('')
     : '';
-  const newChatCount = options.ambiguousNewChat === true ? 2 : (options.newChat === true ? 1 : 0);
+  const newChatCount = options.ambiguousNewChat === true ? 2 : (options.newChat === true || options.backToMain === true ? 1 : 0);
   const newChatButtons = Array.from({length:newChatCount},(_,index) =>
-    '<button id="new-chat-' + index + '" type="button" aria-label="New chat">New chat</button>'
+    '<button id="new-chat-' + index + '" type="button" aria-label="New chat" ' +
+      (options.backToMain === true ? 'style="display:none"' : '') + '>New chat</button>'
   ).join('');
+  const backToMainButton = options.backToMain === true
+    ? '<button id="back-to-main" type="button" data-pel-click="chat_thread_back_click">Back to main chat</button>'
+    : '';
   const composerAttr = prehydrate ? 'data-hatch-composer-prehydration-input="true"' : '';
   const send = sendButton
     ? '<button id="muse-send" type="button" aria-label="Send" ' + (disabled ? 'disabled' : '') + '>➤</button>'
