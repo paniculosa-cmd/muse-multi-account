@@ -1111,6 +1111,65 @@
     };
     return "ok";
   }
+  function newChatCandidates() {
+    const selector = 'button,a,[role="button"]';
+    const candidates = all(document, selector).filter(live).map(element => {
+      const aria = norm(element.getAttribute("aria-label"));
+      const label = norm(aria || element.title || element.innerText);
+      const pel = norm(element.getAttribute("data-pel-click") || element.dataset?.pelClick || "");
+      const haystack = (label + " " + pel).toLowerCase();
+      const isNewChat = /new[ _-]?(chat|conversation|thread)|start[ _-]?new[ _-]?(chat|conversation)|chat baru|percakapan baru|obrolan baru|mulai chat baru/.test(haystack);
+      if (!isNewChat) return null;
+      const rect = element.getBoundingClientRect();
+      if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top) ||
+          rect.width <= 0 || rect.height <= 0) return null;
+      const score = (/new chat|chat baru/i.test(aria) ? 10 : 0) +
+        (/chat_new|new_chat|new_conversation/i.test(pel) ? 8 : 0) +
+        (/new chat|new conversation|chat baru/i.test(label) ? 5 : 0);
+      return { element, label: label.slice(0, 100), pel: pel.slice(0, 80), score,
+        x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }).filter(Boolean);
+    return candidates.sort((a,b)=>b.score-a.score);
+  }
+  function prepareNewChat() {
+    if (job || reviewed) return { state: "busy" };
+    const editor = composer();
+    if (!editor) return { state: ambiguous ? "ambiguous" : "not-ready" };
+    if (!historyReady()) return { state: "history-loading" };
+    if (hasDraft(editor)) return { state: "draft" };
+    if (approvals().length) return { state: "approval" };
+    if (last(museStopSelector) || buttons(document).some(button =>
+      /^(stop|stop task|stop generating|hentikan)$/i.test(title(button))
+    )) return { state: "busy" };
+    const candidates = newChatCandidates();
+    if (!candidates.length) return { state: "not-found", candidates: [] };
+    const best = candidates[0];
+    const tied = candidates.filter(item => item.score === best.score);
+    if (tied.length !== 1) {
+      return { state: "ambiguous", candidates: candidates.slice(0,5).map(item=>({label:item.label,pel:item.pel})) };
+    }
+    return {
+      state: "ready",
+      x: Math.round(best.x),
+      y: Math.round(best.y),
+      label: best.label,
+      beforeUrl: location.href,
+      beforeThread: context(editor).thread
+    };
+  }
+  function inspectNewChatState(beforeUrl, beforeThread) {
+    const editor = composer();
+    if (!editor) return { state: "loading", url: location.href };
+    const current = context(editor);
+    const changed = current.route !== beforeUrl || current.thread !== beforeThread;
+    return {
+      state: changed && historyReady() ? "ready" : "loading",
+      url: location.href,
+      thread: current.thread,
+      composer: true,
+      historyReady: historyReady()
+    };
+  }
   function dispatch(req) {
     if (!origins.includes(location.origin) || top !== self) return "blocked";
     if (typeof req === "string" && same(req, probe)) return proof;
@@ -1122,6 +1181,8 @@
     )
       return "blocked";
     if (req.op === "inspect") return inspect(req);
+    if (req.op === "newChatPrepare") return prepareNewChat();
+    if (req.op === "newChatState") return inspectNewChatState(req.beforeUrl, req.beforeThread);
     if (req.op === "diagnose") {
       const editor = composer();
       const candidates = all(document, 'textarea,input[type="text"],input:not([type]),[contenteditable="true"],[contenteditable="plaintext-only"],[role="textbox"]')
