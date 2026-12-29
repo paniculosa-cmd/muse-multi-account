@@ -1167,19 +1167,33 @@
       return { element, label: label.slice(0, 100), pel, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     }).filter(Boolean);
   }
+  function chatsNavigationCandidates() {
+    return all(document, 'button,a,[role="button"]').filter(live).map(element => {
+      const label = title(element);
+      const pel = norm(element.getAttribute("data-pel-click") || element.dataset?.pelClick || "");
+      if (pel !== "chat_threads_open_click" && !/^chats(?:\s|$)/i.test(label)) return null;
+      const rect = element.getBoundingClientRect();
+      if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top) ||
+          rect.width <= 0 || rect.height <= 0) return null;
+      return { label: label.slice(0, 100), pel, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }).filter(Boolean);
+  }
   function prepareNewChat() {
     if (job || reviewed) return { state: "busy" };
     const candidates = newChatCandidates();
     if (!candidates.length) {
       const back = mainChatReturnCandidates();
       if (back.length === 1) return {
-        state: "navigate-main",
-        x: Math.round(back[0].x),
-        y: Math.round(back[0].y),
-        label: back[0].label,
-        beforeUrl: location.href
+        state: "navigate-main", x: Math.round(back[0].x), y: Math.round(back[0].y),
+        label: back[0].label, beforeUrl: location.href
       };
       if (back.length > 1) return { state: "ambiguous-navigation" };
+      const chats = chatsNavigationCandidates();
+      if (chats.length === 1) return {
+        state: "navigate-chats", x: Math.round(chats[0].x), y: Math.round(chats[0].y),
+        label: chats[0].label, beforeUrl: location.href
+      };
+      if (chats.length > 1) return { state: "ambiguous-navigation" };
     }
     const editor = composer();
     if (!editor) return { state: ambiguous ? "ambiguous" : "not-ready" };
