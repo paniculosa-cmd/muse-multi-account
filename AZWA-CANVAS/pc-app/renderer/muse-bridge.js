@@ -203,7 +203,7 @@
   function unchanged(a, editor) {
     if (!editor?.isConnected || !sameContext(a, editor)) return false;
     const users = all(document, userSelector).filter(visible);
-    if (users.length !== a.count) return false;
+    if (users.length !== a.userCount) return false;
     const latest = users.at(-1) || null;
     if (!latest && !a.user) return true;
     if (!latest || !a.user) return false;
