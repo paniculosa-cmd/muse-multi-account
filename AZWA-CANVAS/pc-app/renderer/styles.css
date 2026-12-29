@@ -217,3 +217,17 @@ body.workspace-full .sidebar{gap:15px}
 .group-chat-page .group-chat-header{margin-top:0}
 .group-chat-page .group-title-wrap h1{font-size:clamp(25px,2.15vw,32px)}
 .group-chat-page .group-subtitle{margin-top:2px}
+
+/* v0.12: multiple independent group rooms */
+.group-room-toolbar{display:flex;align-items:center;gap:10px;min-width:0;margin:8px 0 9px}
+.group-chat-tabs{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow-x:auto;padding:1px 0 5px;scrollbar-width:thin}
+.group-room-tab{display:inline-flex;align-items:center;gap:7px;flex:none;max-width:220px;min-height:30px;padding:5px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font:inherit;font-size:10px;cursor:pointer;white-space:nowrap}
+.group-room-tab span:last-child{overflow:hidden;text-overflow:ellipsis}
+.group-room-tab:hover{border-color:var(--accent);color:var(--text)}
+.group-room-tab.active{background:var(--panel2);border-color:var(--accent);color:var(--text);font-weight:750}
+.group-room-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--muted)}
+.group-room-tab.active .group-room-dot{background:var(--accent)}
+.group-new-chat{flex:none;min-height:32px;padding:6px 12px;border:1px solid var(--accent);border-radius:10px;background:var(--accent2);color:#fff;font-size:10px;font-weight:800;cursor:pointer;white-space:nowrap}
+.group-new-chat:hover{filter:brightness(1.1)}
+.group-new-chat:disabled{opacity:.5;cursor:wait}
+@media(max-width:700px){.group-room-toolbar{align-items:stretch;flex-direction:column}.group-new-chat{align-self:flex-start}}
