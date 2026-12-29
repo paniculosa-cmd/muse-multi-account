@@ -99,7 +99,7 @@ function fixtureHtml(options = {}) {
       'const user = document.createElement("div"); user.dataset.messageItem = "true"; user.dataset.messageRole = "user"; user.dataset.messageId = "optimistic-" + window.sentPrompts.length; user.setAttribute("aria-busy","true");' +
       'const author = document.createElement("span"); author.className = "author-label"; author.textContent = "You"; user.append(author);' +
       'const userBody = document.createElement("div"); userBody.className = "prose"; userBody.textContent = prompt; user.append(userBody); log.append(user);' +
-      'setTimeout(() => { user.dataset.messageId = "final-" + window.sentPrompts.length; user.removeAttribute("aria-busy"); }, 160);' +
+      'setTimeout(() => { user.dataset.messageId = "final-" + window.sentPrompts.length; user.removeAttribute("aria-busy"); }, 900);' +
       'const thisAnswer = ++window.answerCount;' +
       'setTimeout(() => {' +
         '[["first","Jawaban " + thisAnswer + " bagian pertama."],["middle","Jawaban " + thisAnswer + " bagian kedua."],["last","Jawaban " + thisAnswer + " penutup."]].forEach(([position,text]) => {' +
@@ -150,7 +150,7 @@ test('Muse current textarea and global aria-label=Send button use a trusted nati
     await prepareAndFill(call, prompt);
     assert.equal(await nativeSend(page, call), 'clicked');
     assert.equal(await call({ op: 'verify' }), 'wait', 'optimistic user row should not be accepted while aria-busy');
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(950);
     assert.equal(await call({ op: 'verify' }), 'confirmed');
     assert.deepEqual(await page.evaluate(() => window.sentPrompts), [prompt]);
     assert.equal(await page.evaluate(() => window.lastClickTrusted), true, 'native click must be trusted');
