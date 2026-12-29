@@ -231,3 +231,19 @@ body.workspace-full .sidebar{gap:15px}
 .group-new-chat:hover{filter:brightness(1.1)}
 .group-new-chat:disabled{opacity:.5;cursor:wait}
 @media(max-width:700px){.group-room-toolbar{align-items:stretch;flex-direction:column}.group-new-chat{align-self:flex-start}}
+
+/* v0.13 room archive management */
+.group-room-toolbar{gap:8px}
+.group-room-item{display:inline-flex;align-items:center;gap:3px;flex:none;padding:2px 3px 2px 4px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}
+.group-room-item:has(.group-room-tab.active){border-color:var(--accent);background:var(--panel2)}
+.group-room-item.archived{opacity:.82;border-style:dashed}
+.group-room-item .group-room-tab{border:0;background:transparent;min-height:27px;max-width:180px;padding:4px 7px}
+.group-room-item .group-room-tab.active{background:transparent;color:var(--text)}
+.group-room-item .group-room-tab small{font-size:8px;color:var(--muted);margin-left:3px}
+.group-room-action{width:23px;height:23px;display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;border-radius:7px;background:transparent;color:var(--muted);font-size:13px;cursor:pointer;opacity:.68}
+.group-room-item:hover .group-room-action,.group-room-action:focus-visible{opacity:1}
+.group-room-action.archive:hover,.group-room-action.restore:hover{background:var(--accent2);color:#fff}
+.group-room-action.delete:hover{background:rgba(220,70,70,.18);color:#ff7777}
+.group-archive-toggle{flex:none;min-height:32px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--muted);font-size:10px;font-weight:700;cursor:pointer;white-space:nowrap}
+.group-archive-toggle.active{border-color:var(--accent);color:var(--text);background:var(--panel2)}
+.group-rooms-empty{padding:7px 10px;color:var(--muted);font-size:10px;white-space:nowrap}
