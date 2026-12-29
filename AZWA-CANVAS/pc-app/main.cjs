@@ -516,6 +516,24 @@ function groupEvent(jobId, data) {
 function roomEvent(groupChatId, data) {
   if (win && !win.isDestroyed()) win.webContents.send('group-chat:room-event', { groupChatId, ...data });
 }
+function captureActiveMuseThreads() {
+  const settings = readSettings();
+  const room = groupRoomById(settings.activeGroupChatId, settings);
+  if (!room || room.fresh) return room;
+  let changed = false;
+  for (const account of settings.accounts) {
+    if (room.threads[account.id]) continue;
+    const view = views.get(account.id);
+    if (!view || !trustedMuseView(view)) continue;
+    const url = view.webContents.getURL();
+    if (validMuseUrl(url)) {
+      room.threads[account.id] = new URL(url).href;
+      changed = true;
+    }
+  }
+  if (changed) saveSettings(settings);
+  return room;
+}
 async function provisionGroupChatThreads(groupChatId) {
   let settings = readSettings();
   let room = groupRoomById(groupChatId, settings);
@@ -669,9 +687,11 @@ async function sendGroupMessageToAccount(job, target) {
   let lastResponse = '';
   let stableSince = 0;
   let responseReceived = false;
+  let lastDiagnostics = null;
   for (let attempt = 0; attempt < 360; attempt++) {
     await delay(1000);
     result = await callTeamMuse(target.accountId, view, { op: 'teamResult', id: deliveryId });
+    if (result && typeof result === 'object' && result.diagnostics) lastDiagnostics = result.diagnostics;
     if (result?.state === 'interrupted') {
       throw new Error('Percakapan berubah saat Muse menjawab. Jawaban tidak diteruskan; periksa chat akun ini.');
     }
@@ -689,9 +709,21 @@ async function sendGroupMessageToAccount(job, target) {
       if (typeof result.response === 'string' && result.response) lastResponse = result.response;
     }
   }
-  throw new Error(responseReceived
-    ? 'Muse mulai menjawab tetapi teksnya belum stabil dalam 6 menit. Periksa jawaban di workspace akun ini.'
-    : 'Pesan sudah diverifikasi terkirim, tetapi Muse belum memberikan bubble jawaban dalam 6 menit.');
+  const diagnosticSummary = lastDiagnostics
+    ? ' Diagnostik: ' + JSON.stringify({
+        messageRows: lastDiagnostics.messageRows,
+        baselineRows: lastDiagnostics.baselineRows,
+        userRows: lastDiagnostics.userRows,
+        assistantRows: lastDiagnostics.assistantRows,
+        matchedUserChars: lastDiagnostics.matchedUserChars,
+        replyBubbles: lastDiagnostics.replyBubbles,
+        lastRoles: lastDiagnostics.lastRoles
+      })
+    : '';
+  throw new Error((responseReceived
+    ? 'Muse mulai menjawab tetapi teksnya belum stabil dalam 6 menit.'
+    : 'Pesan sudah diverifikasi terkirim, tetapi Muse belum memberikan bubble jawaban dalam 6 menit.') +
+    diagnosticSummary + ' Periksa workspace akun ini; AZWA tidak mengirim ulang otomatis.');
 }
 
 async function runGroupChatJob(job) {
@@ -1062,7 +1094,11 @@ ipcMain.handle('muse:open-account', async (event, id) => {
   const view = createView(id);
   const settings = readSettings();
   const room = groupRoomById(settings.activeGroupChatId, settings);
-  const savedThread = room?.threads?.[id];
+  let savedThread = room?.threads?.[id];
+  if (!savedThread && room && !room.fresh && trustedMuseView(view)) {
+    savedThread = view.webContents.getURL();
+    if (validMuseUrl(savedThread)) saveGroupThread(room.id, id, savedThread);
+  }
   if (savedThread && validMuseUrl(savedThread) && view.webContents.getURL() !== savedThread) {
     await navigateAccountToThread(id, savedThread);
   }
