@@ -245,6 +245,21 @@ test('Muse New Chat is accepted only when one unambiguous control creates a new 
   }
 });
 
+test('Muse returns from side panels to main chat before provisioning a new thread', async () => {
+  const { page, call } = await openMuseFixture({ backToMain: true });
+  try {
+    const navigation = await call({ op: 'newChatPrepare' });
+    assert.equal(navigation.state, 'navigate-main');
+    assert.equal(navigation.label, 'Back to main chat');
+    await page.mouse.click(navigation.x, navigation.y);
+    const prepared = await call({ op: 'newChatPrepare' });
+    assert.equal(prepared.state, 'ready');
+    assert.match(prepared.label, /new chat/i);
+  } finally {
+    await page.close();
+  }
+});
+
 test('Muse ambiguous New Chat controls are rejected without clicking either', async () => {
   const { page, call } = await openMuseFixture({ ambiguousNewChat: true });
   try {
