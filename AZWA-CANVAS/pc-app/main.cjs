@@ -11,9 +11,9 @@ const TEAM_ROLES = [
   'Copywriter', 'Desainer Grafis', 'Video Editor 1', 'Video Editor 2', 'Video Editor 3'
 ];
 const teamBridgeStates = new Map();
-const teamJobs = new Map();
+const groupJobs = new Map();
 let teamBridgeScript = null;
-let teamJobRunning = false;
+let groupJobRunning = false;
 let win = null;
 let activeId = null;
 let bounds = { x: 250, y: 160, width: 900, height: 600 };
