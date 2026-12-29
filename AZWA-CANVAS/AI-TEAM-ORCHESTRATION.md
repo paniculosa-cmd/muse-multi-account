@@ -2,63 +2,58 @@
 
 ## Desired behavior
 
-A user asks one question in AZWA. The same text is sent separately to every configured Muse account whose session is signed in and whose current Chat composer can be verified. Each Muse account responds in its own session; AZWA presents the replies together in one local group conversation.
+A user asks one question in AZWA. The same text is sent separately to every configured Muse account whose session is signed in and whose current Chat composer can be verified. Each Muse account responds in its own session; AZWA presents replies together in one local group conversation.
 
-## v0.10.0 Muse UI findings
+## v0.11.0 diagnosis
 
-A separate public GitHub Muse integration documents selectors surveyed 2026-11-26:
-- Input: `textarea[aria-label="Message"]`
-- Send: `button[aria-label="Send"]`
-- Stop/typing: `[data-testid="hatch-composer-stop-button"]`, `[data-testid="hatch-chat-typing-indicator"]`
-- User/assistant bubbles: `[data-message-item][data-message-role="user"]`, `[data-message-item][data-message-role="assistant"]`
-- Assistant content: `.prose`
+The v0.10.0 live screenshot exposed two separate failure stages:
+- Panic: prepare returned changed. Muse can expose a composer before initial history has loaded, then replace the pre-hydration composer and remount the main chat DOM. A preflight ticket captured before this settles becomes stale.
+- Kero: click happened but AZWA could not verify a new user message row. Page-script HTMLElement.click() is not the same as a trusted browser input; prompt matching also needs to read the message body rather than surrounding author labels and controls.
 
-Source: https://github.com/khaivn1996/ai-group-chat/blob/master/src/providers/muse.js
+Public Muse references:
+- musectl OKF-007, live desktop/headless observation dated 2026-12-13: history hydration marker, optimistic user row ID may change, aria-busy clears when prompt accepted, Stop/Stop task and typing status indicate work.
+  https://ffroliva.github.io/musectl/okf/007-chat-turn-markers/
+- am94an/muse-mcp, current selector notes: textarea[placeholder="Message"], button[aria-label="Send"], [data-message-item="true"], and assistant [data-message-role="assistant"]. It waits for a new user row before reading responses, collects multiple reply bubbles and requires stable text.
+  https://github.com/am94an/muse-mcp/blob/main/muse-browser.js
 
-The earlier AZWA send lookup only searched within a nearby composer subtree. Muse can expose the Send button outside that subtree, causing a safe "button not ready" result even after the textarea was filled. The new bridge also performs a page-level lookup for the exact Muse Send selector and separately reports a missing versus disabled button.
+## v0.11.0 behavior
 
-A response may contain multiple assistant bubbles. AZWA now collects all assistant bubbles between the submitted user message and the next user message, and joins each bubble's visible `.prose` content.
+1. Wait for Muse initial history motion to complete; if there is no explicit marker, require a stable message list across the initial hydration window.
+2. Read optional visible profile email before creating the one-time inspection ticket.
+3. Capture logical route/account/thread, current user-message count and last existing user-message identity/text.
+4. Permit composer/main DOM remount only if the logical chat identity and baseline user-message state remain unchanged.
+5. Prefer textarea[placeholder="Message"] and recognize its pre-hydration marker.
+6. Find button[aria-label="Send"], scroll into view and return viewport coordinates.
+7. Use Electron native mouse input rather than page-script click. Acknowledge the native input before evaluating changes caused by a successful send.
+8. Confirm a new user row matching the prompt appears and aria-busy clears. Allow an optimistic Muse message ID to change to its final ID.
+9. Match the user's prompt using the visible .prose message body, not the full row text.
+10. Read every assistant bubble after the matching user row.
+11. Wait for Muse Stop/typing/skeleton indicators to clear and the combined reply text to remain unchanged for six seconds.
+12. If send outcome is uncertain, stop and show diagnostics. Never auto-resend.
+
+## All-account behavior
+
+- Every configured account in the settings array is included; account IDs are not hard-coded to Panic/Kero.
+- Maximum 10 accounts; each uses a separate persistent session partition.
+- Each account has independent preflight. Signed-out, hydrating, draft/attachment, ambiguous or unavailable accounts are skipped with a reason.
+- Every ready account receives the exact same question. Each reply appears in the local group timeline under the account's resolved name.
+
+## Regression tests
+
+Playwright browser fixtures cover:
+- Current Muse placeholder selector and global Send button outside composer subtree.
+- History hydration before inspection ticket creation.
+- Pre-hydration composer replaced after history load without invalidating an otherwise unchanged logical chat.
+- Trusted native click and browser isTrusted flag.
+- User row author metadata outside its .prose body.
+- Optimistic message ID changing to final ID after aria-busy clears.
+- Disabled/missing Send, repeated identical prompts and multi-bubble assistant responses.
+
+GitHub Actions runs syntax checks and regression tests before packaging.
 
 ## UI
 
-- Page name defaults to Chat grup.
-- Pencil icon renames the group; title persists in local AZWA settings.
-- One conversation timeline lists user messages and account-specific replies.
-- One composer is pinned at the bottom.
-- Enter sends. Shift+Enter inserts a newline.
-- Hide the redundant workspace breadcrumb and local-group label while this page is open.
-- Keep group history in local storage.
-
-## Account names
-
-- Manually configured names (Panic, Kero, etc.) take priority.
-- New account can use automatic naming when added with a blank display name.
-- Auto-name reads only email text visible in Muse's profile/navigation UI, then formats the local part (andika-pratama@gmail -> Andika Pratama).
-- If the email is not visibly available, retain a fallback label and allow manual rename.
-
-## Send and response pipeline
-
-1. Add the user's question to the local group timeline.
-2. Check each configured account's isolated persistent Muse session.
-3. Verify the page is signed in and is on the Chat surface.
-4. Discover the composer through Muse's current textarea selector, then accessible textboxes/contenteditable fallback, including supported open Shadow DOM content.
-5. Find the Send button in the local composer region or through the verified page-level Muse selector; wait for a disabled Send button to become enabled.
-6. Verify current chat context, no unsent draft/attachment and no unresolved approval.
-7. Send the exact same prompt to each ready account separately.
-8. Confirm each user message appeared in that account's chat before collecting the response.
-9. Match the assistant response to that exact user message, collect all response bubbles until the next user message, and wait for stable content.
-10. Display the response with the account's resolved display name.
-11. Skip unready/uncertain accounts and report the reason. Never auto-retry an uncertain send.
-
-## Regression tests and diagnostics
-
-Playwright fixture tests cover:
-- Current Muse input selector and a Send button outside the composer's immediate DOM subtree.
-- A Send button that is initially disabled, then becomes enabled.
-- A missing Send button returning a diagnostic without sending.
-- Multi-bubble assistant responses.
-- Repeated identical prompts without matching stale messages.
-
-GitHub Actions installs Chromium and runs `npm run test:muse` before building the portable EXE.
-
-A browser fixture passing does not prove live Muse behavior. Build v0.10.0 and verify the same flow on the user's signed-in Muse accounts. If the live DOM differs from the GitHub selector reference, the visible Send button candidates are shown in the account failure message.
+- Page title defaults to Chat grup and is renameable.
+- One timeline shows user prompts and account-specific replies.
+- Composer stays at bottom: Enter sends; Shift+Enter adds a newline.
+- Local history persists on device.
