@@ -540,7 +540,7 @@ async function inspectGroupAccount(account, runId, groupChatId) {
   const email = await readVisibleMuseEmail(view);
   const review = runId + '-' + account.id + '-' + crypto.randomBytes(6).toString('hex');
   for (let attempt = 0; attempt < 25; attempt++) {
-    const result = await callTeamMuse(account.id, view, { op: 'inspect', idle: true, review });
+    const result = await callTeamMuse(bridgeId, view, { op: 'inspect', idle: true, review });
     if (result === 'wait' || result === 'missing') {
       if (result === 'missing') {
         teamBridgeState(account.id).installedForUrl = '';
