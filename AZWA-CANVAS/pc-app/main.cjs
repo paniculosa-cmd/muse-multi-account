@@ -558,6 +558,7 @@ async function inspectGroupAccount(account, runId, groupChatId) {
         account: String(result.account || '').slice(0, 100),
         thread: String(result.thread || '').slice(0, 100),
         threadUrl: view.webContents.getURL(),
+        bridgeId,
         ticket: result.ticket,
         view
       };
