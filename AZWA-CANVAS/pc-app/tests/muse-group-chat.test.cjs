@@ -24,7 +24,7 @@ after(async () => {
 
 function newBridge() {
   return {
-    slot: '__azwa_test_' + crypto.randomBytes(12).toString('hex'),
+    slot: '__rm_' + crypto.randomBytes(16).toString('hex'),
     probe: crypto.randomBytes(16).toString('hex'),
     proof: crypto.randomBytes(16).toString('hex'),
     nonce: crypto.randomBytes(32).toString('hex'),
