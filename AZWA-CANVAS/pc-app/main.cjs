@@ -381,20 +381,70 @@ async function assertMuseLoggedIn(view) {
   const result = await view.webContents.executeJavaScript(loginScript, true);
   if (result?.loginRequired) throw new Error('Belum login ke Muse.');
 }
-async function navigateAccountToThread(accountId, url) {
-  if (!validMuseUrl(url)) throw new Error('Alamat percakapan Muse tidak valid.');
-  const view = await getTeamView(accountId);
+function groupViewKey(groupChatId, accountId) {
+  return groupChatId + "::" + accountId;
+}
+function groupBridgeId(groupChatId, accountId) {
+  return accountId + "__group__" + groupChatId;
+}
+async function getGroupView(groupChatId, account) {
+  if (!groupRoomById(groupChatId)) throw new Error('Ruang grup tidak ditemukan.');
+  if (!currentAccountIds().has(account.id)) throw new Error('Akun tidak terdaftar.');
+  const key = groupViewKey(groupChatId, account.id);
+  if (groupViews.has(key)) {
+    const existing = groupViews.get(key);
+    await waitForMusePage(existing);
+    return existing;
+  }
+  const partition = partitionForAccount(account.id);
+  const accountSession = session.fromPartition(partition);
+  accountSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  accountSession.setPermissionCheckHandler(() => false);
+  const view = new WebContentsView({ webPreferences: {
+    partition, nodeIntegration: false, contextIsolation: true, sandbox: true,
+    webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, spellcheck: true
+  }});
+  view.setBackgroundColor('#ffffff');
+  view.setBounds(bounds);
+  view.setVisible(false);
+  const contents = view.webContents;
+  contents.setWindowOpenHandler(({ url }) => httpsOnly(url) ? {
+    action: 'allow',
+    overrideBrowserWindowOptions: { width: 980, height: 760, autoHideMenuBar: true,
+      webPreferences: { partition, nodeIntegration: false, contextIsolation: true,
+        sandbox: true, webSecurity: true, allowRunningInsecureContent: false } }
+  } : { action: 'deny' });
+  contents.on('will-navigate', (event, url) => { if (!httpsOnly(url)) event.preventDefault(); });
+  const bridgeId = groupBridgeId(groupChatId, account.id);
+  contents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+    if (isMainFrame) teamBridgeState(bridgeId).installedForUrl = '';
+  });
+  contents.on('render-process-gone', () => roomEvent(groupChatId, {
+    kind: 'group-view-error', accountId: account.id, message: 'Proses workspace grup berhenti. Coba ulang.'
+  }));
+  groupViews.set(key, view);
+  win.contentView.addChildView(view);
+  contents.loadURL(MUSE_URL).catch(error => roomEvent(groupChatId, {
+    kind: 'group-view-error', accountId: account.id, message: String(error.message || error)
+  }));
+  await waitForMusePage(view);
+  return view;
+}
+async function navigateGroupToThread(groupChatId, account, url) {
+  if (!validMuseUrl(url)) throw new Error('Alamat percakapan grup Muse tidak valid.');
+  const view = await getGroupView(groupChatId, account);
   const target = new URL(url).href;
   if (view.webContents.getURL() !== target) {
     await view.webContents.loadURL(target);
     await waitForMusePage(view, 60000);
-    teamBridgeState(accountId).installedForUrl = '';
-    await installTeamBridge(accountId, view);
+    teamBridgeState(groupBridgeId(groupChatId, account.id)).installedForUrl = '';
+    await installTeamBridge(groupBridgeId(groupChatId, account.id), view);
   }
   return view;
 }
-async function createMuseChatForAccount(account) {
-  const view = await getTeamView(account.id);
+async function createMuseChatForAccount(account, groupChatId) {
+  const view = await getGroupView(groupChatId, account);
+  const bridgeId = groupBridgeId(groupChatId, account.id);
   // Native click coordinates work against the active WebContentsView. Show this account
   // only for the duration of the New Chat click, then hide it again.
   hideViews();
