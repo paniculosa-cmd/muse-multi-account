@@ -543,8 +543,8 @@ async function inspectGroupAccount(account, runId, groupChatId) {
     const result = await callTeamMuse(bridgeId, view, { op: 'inspect', idle: true, review });
     if (result === 'wait' || result === 'missing') {
       if (result === 'missing') {
-        teamBridgeState(account.id).installedForUrl = '';
-        await installTeamBridge(account.id, view);
+        teamBridgeState(bridgeId).installedForUrl = '';
+        await installTeamBridge(bridgeId, view);
       }
       await delay(500);
       continue;
