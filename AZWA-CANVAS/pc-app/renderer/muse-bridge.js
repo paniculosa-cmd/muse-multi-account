@@ -162,7 +162,7 @@
       user,
       oldKey: messageKey(user),
       oldText: messageBodyText(user),
-      ids: new Set(allUsers.map(messageKey).filter(Boolean)),
+      ids: new Set(all(document, '[data-message-item="true"],[data-message-id]').map(messageKey).filter(Boolean)),
       nodes: new Set(all(document, userSelector + "," + genericMessageSelector)),
       nodeTexts: new Map(all(document, userSelector + "," + genericMessageSelector).map(node => [node, messageBodyText(node)])),
       messageTextCounts: (() => {
@@ -248,12 +248,14 @@
     if (currentCount <= a.count) return null;
     // Fallback for a Muse build which has no message-id and remounts the row.
     const baseline = a.messageTextCounts?.get(target) || 0;
-    const rows = all(document, userSelector + "," + genericMessageSelector).filter(
-      node => visible(node) && messageBodyText(node) === target
+    const rows = all(document, userSelector).filter(node =>
+      visible(node) &&
+      node.getAttribute("aria-busy") !== "true" &&
+      messageBodyText(node) === target
     );
     return rows.length > baseline ? rows.at(-1) : null;
   }
-  function matchingAssistantReplies(user, prompt) {
+  function matchingAssistantReplies(user, prompt, baseline) {
     if (!user) return [];
     const laterUsers = all(document, userSelector).filter(node =>
       visible(node) && !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
@@ -264,11 +266,17 @@
       if (nextUser && !(node.compareDocumentPosition(nextUser) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       return true;
     };
-    const explicit = all(document, assistantSelector).filter(betweenPromptAndNextUser);
+    const isNewForTurn = node => {
+      const key = messageKey(node);
+      return !baseline?.nodes?.has(node) || (!!key && !baseline?.ids?.has(key));
+    };
+    const explicit = all(document, assistantSelector).filter(node =>
+      betweenPromptAndNextUser(node) && isNewForTurn(node)
+    );
     if (explicit.length) return explicit;
 
     const generic = all(document, genericMessageSelector).filter(node => {
-      if (!betweenPromptAndNextUser(node)) return false;
+      if (!betweenPromptAndNextUser(node) || !isNewForTurn(node)) return false;
       const value = messageBodyText(node);
       if (!value || value === norm(prompt)) return false;
       const role = [
@@ -1144,7 +1152,7 @@
       }
       const user = matchingUserMessage(job, job.text) || last(userSelector);
       if (!user) return { state: "waiting", response: "" };
-      const replies = matchingAssistantReplies(user, job.text);
+      const replies = matchingAssistantReplies(user, job.text, job);
       const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
       const latestReply = replies.at(-1) || null;
       const streamingSkeleton = !!(latestReply && all(latestReply, '[data-slot="skeleton"]').some(visible));
