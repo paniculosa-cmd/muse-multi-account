@@ -92,13 +92,16 @@ function fixtureHtml(options = {}) {
       '<div data-message-item="true" data-message-role="assistant" data-message-id="reused-' + id + '" data-reusable="true"><div class="prose">Jawaban lama ' + (index + 1) + '</div></div>'
     ).join('')
     : '';
-  const newChatCount = options.ambiguousNewChat === true ? 2 : (options.newChat === true || options.backToMain === true ? 1 : 0);
+  const newChatCount = options.ambiguousNewChat === true ? 2 : (options.newChat === true || options.backToMain === true || options.openChats === true ? 1 : 0);
   const newChatButtons = Array.from({length:newChatCount},(_,index) =>
     '<button id="new-chat-' + index + '" type="button" aria-label="New chat" ' +
-      (options.backToMain === true ? 'style="display:none"' : '') + '>New chat</button>'
+      (options.backToMain === true || options.openChats === true ? 'style="display:none"' : '') + '>New chat</button>'
   ).join('');
   const backToMainButton = options.backToMain === true
     ? '<button id="back-to-main" type="button" data-pel-click="chat_thread_back_click">Back to main chat</button>'
+    : '';
+  const chatsNavigationButton = options.openChats === true
+    ? '<button id="open-chats" type="button" data-pel-click="chat_threads_open_click">Chats</button>'
     : '';
   const composerAttr = prehydrate ? 'data-hatch-composer-prehydration-input="true"' : '';
   const send = sendButton
@@ -107,7 +110,7 @@ function fixtureHtml(options = {}) {
   return '<!doctype html><html><head><meta charset="utf-8"><title>Muse Chat fixture</title></head><body>' +
     '<main id="muse-main"><h1>Chat</h1><div id="history" role="log" style="min-height:80px" data-initial-history-motion="' + historyMotion + '"></div>' +
     '<section id="chat-log" data-conversation-id="fixture-thread">' + reusableRows + '</section></main>' +
-    '<div id="new-chat-actions">' + backToMainButton + newChatButtons + '</div>' +
+    '<div id="new-chat-actions">' + backToMainButton + chatsNavigationButton + newChatButtons + '</div>' +
     '<section id="composer-portal"><div class="editor-wrap"><textarea aria-label="Message" placeholder="Message" ' + composerAttr + '></textarea></div></section>' +
     '<div id="global-actions">' + send + '</div>' +
     '<script>' +
@@ -147,6 +150,9 @@ function fixtureHtml(options = {}) {
           '});' +
         '}' +
       '}, 260);' +
+    '});' +
+    'document.querySelector("#open-chats")?.addEventListener("click", () => {' +
+      'document.querySelector("#open-chats").remove(); document.querySelector("#new-chat-0").style.display = ""; history.pushState({}, "", "/chat/main-fixture");' +
     '});' +
     'document.querySelector("#back-to-main")?.addEventListener("click", () => {' +
       'document.querySelector("#back-to-main").remove(); document.querySelector("#new-chat-0").style.display = ""; history.pushState({}, "", "/chat/main-fixture");' +
@@ -251,6 +257,21 @@ test('Muse returns from side panels to main chat before provisioning a new threa
     const navigation = await call({ op: 'newChatPrepare' });
     assert.equal(navigation.state, 'navigate-main');
     assert.equal(navigation.label, 'Back to main chat');
+    await page.mouse.click(navigation.x, navigation.y);
+    const prepared = await call({ op: 'newChatPrepare' });
+    assert.equal(prepared.state, 'ready');
+    assert.match(prepared.label, /new chat/i);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Muse opens the Chats navigation panel when New Chat is not on the current page', async () => {
+  const { page, call } = await openMuseFixture({ openChats: true });
+  try {
+    const navigation = await call({ op: 'newChatPrepare' });
+    assert.equal(navigation.state, 'navigate-chats');
+    assert.equal(navigation.label, 'Chats');
     await page.mouse.click(navigation.x, navigation.y);
     const prepared = await call({ op: 'newChatPrepare' });
     assert.equal(prepared.state, 'ready');
@@ -392,10 +413,17 @@ test('main process shares one roomProvisionJobs queue across account and group I
   }
 });
 
-test('group sends are serialized because native clicks require one visible Muse workspace', () => {
-  assert.ok(mainProcessSource.includes('for (const item of ready)'));
-  assert.ok(mainProcessSource.includes('target.view.setVisible(true)'));
-  assert.ok(mainProcessSource.includes('activeId = target.accountId'));
+test('group chats use independent Muse views and never navigate account columns', () => {
+  assert.ok(mainProcessSource.includes('const groupViews = new Map()'));
+  assert.ok(mainProcessSource.includes('function groupViewKey(groupChatId, accountId)'));
+  assert.ok(mainProcessSource.includes('async function getGroupView(groupChatId, account)'));
+  assert.ok(mainProcessSource.includes('new WebContentsView({ webPreferences:'));
+  assert.ok(mainProcessSource.includes('const bridgeId = groupBridgeId(groupChatId, account.id)'));
+  assert.ok(mainProcessSource.includes('activeGroupViewKey = groupViewKey(job.groupChatId, target.accountId)'));
+  const activate = mainProcessSource.slice(mainProcessSource.indexOf('async function activateGroupChat'), mainProcessSource.indexOf('async function sendGroupMessageToAccount'));
+  assert.doesNotMatch(activate, /navigateAccountToThread/);
+  const openAccount = mainProcessSource.slice(mainProcessSource.indexOf("ipcMain.handle('muse:open-account'"), mainProcessSource.indexOf("ipcMain.handle('muse:hide'"));
+  assert.doesNotMatch(openAccount, /navigateAccountToThread/);
   assert.ok(!mainProcessSource.includes('Promise.all(ready.map(async item =>'));
 });
 
@@ -403,7 +431,7 @@ test('group-room archive, restore and delete actions are persisted without delet
   assert.ok(mainProcessSource.includes('archived: item.archived === true'));
   assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:archive'"));
   assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:delete'"));
-  assert.ok(mainProcessSource.includes('Deliberately do not delete or alter the Muse thread URLs/history'));
+  assert.ok(mainProcessSource.includes('Deleting the AZWA room leaves every Muse account workspace and its history untouched.'));
   assert.ok(preloadSource.includes('archiveGroupChat:'));
   assert.ok(preloadSource.includes('deleteGroupChat:'));
   assert.ok(rendererSource.includes('async function archiveGroupRoom'));
