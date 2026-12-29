@@ -53,7 +53,7 @@
   const genericMessageSelector =
     '[data-message-item="true"],[data-message-item],[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
   const museStopSelector =
-    '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"],button[aria-label*="stop" i],[role="status"]';
+    '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"],button[aria-label*="stop" i]';
   const museSendSelector =
     'button[aria-label="Send"],[role="button"][aria-label="Send"],button[data-testid="hatch-composer-send-button"],[role="button"][data-testid="hatch-composer-send-button"]';
   const content =
@@ -1148,7 +1148,14 @@
       if (!user) return { state: "waiting", response: "" };
       const replies = matchingAssistantReplies(user, job.text);
       const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
+      const latestReply = replies.at(-1) || null;
+      const streamingSkeleton = !!(latestReply && all(latestReply, '[data-slot="skeleton"]').some(visible));
+      const typingStatus = all(document, '[role="status"]').some(node =>
+        visible(node) && /assistant is typing/i.test(norm(node.innerText || node.textContent))
+      );
       const busy =
+        streamingSkeleton ||
+        typingStatus ||
         !!last(museStopSelector) ||
         !!last('[data-status=streaming],[data-status=working],[data-testid="stop-button"],[data-testid="stop-generating"]') ||
         buttons(document).some((b) =>
