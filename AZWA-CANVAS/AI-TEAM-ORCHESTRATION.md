@@ -1,52 +1,42 @@
 # AZWA CANVAS — Chat Grup
 
-## Product behavior
+## Desired behavior
 
-AZWA CANVAS PC v0.8.0 uses a single group discussion room. The user writes one question and every configured Muse account whose session is logged in and whose current conversation passes safety preflight receives the same question and returns an independent answer.
+A user asks one question in AZWA. The same text is sent separately to every configured Muse account whose session is signed in and whose current Chat composer can be verified. Each Muse account responds in its own session; AZWA presents the replies together in one local group conversation.
 
-This is a group chat, not a role-based task planner. The ten role labels remain optional account metadata and do not decide who receives a group question.
+## UI
 
-## User interface
+- Page name defaults to Chat grup.
+- Pencil icon renames the group; title persists in local AZWA settings.
+- One conversation timeline lists user messages and account-specific replies.
+- One composer is pinned at the bottom.
+- Enter sends. Shift+Enter inserts a newline.
+- Hide the redundant workspace breadcrumb and local-group label while this page is open.
+- Keep group history in local storage.
 
-- Page title: Chat grup, editable via a pencil icon.
-- A single conversation timeline shows the user's messages and separate replies labelled by account display name.
-- A single composer is pinned at the bottom.
-- Enter sends; Shift+Enter inserts a newline.
-- The title and chat history persist locally.
-- No participant selector or task-plan approval step is shown for ordinary group questions.
+## Account names
 
-## Accounts and names
+- Manually configured names (Panic, Kero, etc.) take priority.
+- New account can use automatic naming when added with a blank display name.
+- Auto-name reads only email text visible in Muse's profile/navigation UI, then formats the local part (andika-pratama@gmail -> Andika Pratama).
+- If the email is not visibly available, retain a fallback label and allow manual rename.
 
-- All configured accounts are checked when the user sends a question.
-- An account responds only if its own persisted Muse session is authenticated and its composer/thread can be verified.
-- An account with a manual display name uses that name (e.g. Panic or Kero).
-- New accounts can be created in auto-name mode by leaving the display-name prompt blank.
-- In auto-name mode, the app tries to read an email address exposed in visible Muse profile/navigation UI and converts the email local part into a friendly display name (e.g. andika-pratama@gmail.com -> Andika Pratama).
-- If Muse does not expose an email in visible UI, the app keeps the fallback label and lets the user set a manual name.
-- Login-required or unready accounts are visibly skipped with the reason. They must not block other ready accounts from answering.
+## Send and response pipeline
 
-## Dispatch and response pipeline
+1. Add the user's question to the local group timeline.
+2. Check each configured account's isolated persistent Muse session.
+3. Verify the page is signed in and is on the Chat surface.
+4. Discover the composer through visible textarea, text input, contenteditable editor, accessible textbox or supported Shadow DOM content.
+5. Exclude login, OTP, password, search, comment and feedback controls.
+6. Verify current chat context, no unsent draft/attachment and no unresolved approval.
+7. Send the exact same prompt to each ready account separately.
+8. Confirm each user message appeared in that account's chat before collecting the response.
+9. Match the assistant response to that exact user message, using explicit role markers when present and visible message-container fallback where not.
+10. Display the response with the account's resolved display name.
+11. Skip unready/uncertain accounts and report the reason. Never auto-retry an uncertain send.
 
-1. Add the user's exact question as a user bubble in the group timeline.
-2. For every configured account, load or reuse its isolated persistent session.
-3. Verify the Muse origin, login state, composer, current conversation/thread, empty draft/attachment state, and absence of unresolved approval.
-4. Skip accounts that fail preflight and show the reason.
-5. Send the identical user question separately to all ready accounts in parallel.
-6. Verify each sent user message appears in that account's conversation.
-7. Collect only the assistant response associated with that exact submitted prompt, once it becomes stable.
-8. Render each response under its account name in the shared group timeline.
-9. Do not automatically retry an uncertain delivery. Show the failure and let the user inspect the relevant Muse account.
+## Validation and diagnostics
 
-## Security and privacy
+A read-only diagnostic operation reports visible text-entry candidates when the composer is not recognized. It does not expose message drafts or credentials. This assists compatibility troubleshooting if Muse adjusts its web UI.
 
-- Every account uses its existing separate Electron partition.
-- The upstream Ruang Muse v1.3.1 bridge runs only on the top-level Muse origin and uses its randomized handshake.
-- The app does not read or transfer cookies, passwords, bearer tokens, or other authentication secrets.
-- Email auto-naming only reads email text that is visibly exposed in Muse's profile/navigation interface; it does not inspect hidden application state.
-- The local group chat history stays in local app storage and is not sent to an AZWA cloud service.
-
-## Validation status
-
-Source syntax has been checked locally in this development turn. The end-to-end behavior has not yet been tested against the user's live Muse sessions. Build v0.8.0 and verify with two signed-in accounts, then test one signed-out account, email visibility, manual account names, Shift+Enter, and delivery uncertainty.
-
-A Muse UI change may cause preflight or reply collection to fail safely. Source-level syntax checks are not proof of a successful live send/response cycle.
+Source syntax checks have passed in development. Live end-to-end Muse sending and reply collection still require verification with the user's real signed-in sessions.
