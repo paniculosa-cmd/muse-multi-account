@@ -27,7 +27,13 @@
     for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
     return diff === 0;
   };
-  const all = (root, sel) => Array.from(root.querySelectorAll(sel));
+  const all = (root, sel) => {
+    const found = Array.from(root.querySelectorAll(sel));
+    for (const host of Array.from(root.querySelectorAll('*'))) {
+      if (host.shadowRoot) found.push(...all(host.shadowRoot, sel));
+    }
+    return [...new Set(found)];
+  };
   const visible = (e) =>
     !!e &&
     !!e.getClientRects().length &&
@@ -41,15 +47,18 @@
   const buttons = (root) => all(root, "button,[role=button]").filter(visible);
   const last = (sel) => all(document, sel).filter(visible).at(-1);
   const userSelector =
-    '[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-author="user"],[data-testid="message-user"]';
+    '[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
   const assistantSelector =
-    '[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-author="assistant"]';
+    '[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
+  const genericMessageSelector =
+    '[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
   const content =
     userSelector +
     "," +
     assistantSelector +
     ",.markdown,pre,code,[data-message-content],[contenteditable=true]";
-  const inputText = (e) => (e?.tagName === "TEXTAREA" ? e.value : e?.innerText);
+  const inputText = (e) =>
+    e && /^(TEXTAREA|INPUT)$/.test(e.tagName) ? e.value : e?.innerText;
   const wordSend =
     /^(kirim|kirim pesan|send|send message|send prompt|submit message)(\s*\(enter\))?$/i;
   const approve =
@@ -78,21 +87,26 @@
   const conversationSelector =
     "[data-conversation-id],[data-thread-id],[data-chat-id],[data-conversation]";
   function context(editor) {
-    // Only use markers on the editor's own branch. Other elements (for
-    // example a conversation list or an account picker) can identify peers.
-    const root = editor?.closest(conversationSelector);
+    const markedRoot = editor?.closest(conversationSelector);
     const owner = editor?.closest("[data-account-id],[data-current-user-id]");
-    const account =
-      owner?.dataset.accountId || owner?.dataset.currentUserId || "";
-    const thread =
-      root?.dataset.conversationId ||
-      root?.dataset.threadId ||
-      root?.dataset.chatId ||
-      root?.dataset.conversation ||
-      location.pathname.match(
-        /^\/(?:chat|conversation|thread|c)\/([^/]+)\/?$/i,
-      )?.[1] ||
+    const root = markedRoot || editor?.closest("main,[role=main]") || editor?.parentElement?.parentElement || null;
+    const account = owner?.dataset.accountId || owner?.dataset.currentUserId || location.origin;
+    const markedThread =
+      markedRoot?.dataset.conversationId ||
+      markedRoot?.dataset.threadId ||
+      markedRoot?.dataset.chatId ||
+      markedRoot?.dataset.conversation ||
       "";
+    const heading = root
+      ? all(root, "h1,h2,[role=heading],[data-testid*=title i]").filter(visible)
+          .map(node => norm(node.innerText || node.getAttribute("aria-label") || ""))
+          .find(Boolean) || ""
+      : "";
+    const routeThread = location.pathname.match(
+      /^\/(?:chat|conversation|thread|c)\/([^/]+)\/?$/i
+    )?.[1] || "";
+    const thread = markedThread || routeThread ||
+      (location.pathname + "| " + (heading || "main-chat")).slice(0, 180);
     return { route: location.href, root, account, thread };
   }
   function sameContext(before, editor) {
@@ -210,59 +224,68 @@
   };
   function composer() {
     ambiguous = false;
-    if (
-      document.querySelector(
-        "input[type=password],input[autocomplete=one-time-code]",
-      )
-    )
-      return null;
-    const list = all(
-      document,
-      'textarea,[contenteditable=true],[contenteditable="plaintext-only"]',
-    ).filter((e) => {
-      if (
-        !live(e) ||
-        e.readOnly ||
-        e.closest("dialog,[role=dialog]," + userSelector + ",.markdown,pre")
-      )
-        return false;
+    if (document.querySelector("input[type=password],input[autocomplete=one-time-code]")) return null;
+
+    const selector = [
+      "textarea",
+      'input[type="text"]',
+      'input:not([type])',
+      '[contenteditable="true"]',
+      '[contenteditable="plaintext-only"]',
+      '[role="textbox"]'
+    ].join(",");
+    const candidates = all(document, selector).filter(element => {
+      if (!live(element) || element.readOnly || element.disabled) return false;
+      if (element.getAttribute("aria-disabled") === "true") return false;
+      if (element.closest("dialog,[role=dialog]," + userSelector + ",.markdown,pre,nav,header,[role=navigation]")) return false;
+      if (element.matches('input[type="password"],input[type="email"],input[type="search"],input[autocomplete="one-time-code"]')) return false;
       const hint = [
-        e.placeholder,
-        e.getAttribute("aria-label"),
-        e.getAttribute("data-placeholder"),
-        e.getAttribute("aria-placeholder"),
-        e.querySelector("[data-placeholder]")?.dataset.placeholder,
+        element.placeholder,
+        element.getAttribute("aria-label"),
+        element.getAttribute("data-placeholder"),
+        element.getAttribute("aria-placeholder"),
+        element.getAttribute("name"),
+        element.getAttribute("data-testid"),
+        element.getAttribute("role"),
+        element.className
       ].join(" ");
-      if (
-        /\b(login|email|otp|password|sandi|passcode|comment|feedback|verification code|security code|kode verifikasi)\b|^\s*(search|cari|code|kode)\b/i.test(
-          hint,
-        )
-      )
-        return false;
-      return (
-        /kirim pesan|pesan untuk muse|tanya muse|ketik pesan|message muse|send a message|send message|ask muse|type a message|write a message|pesan ke muse|^\s*message\s*$|what can i help/i.test(
-          hint,
-        ) ||
-        !!e.closest(
-          '[data-testid*="composer" i],[data-composer],form[aria-label*="message" i]',
-        ) ||
-        !!(
-          e.closest("form") &&
-          buttons(e.closest("form")).some((b) =>
-            /^(kirim pesan|send message)$/i.test(title(b)),
-          )
-        ) ||
-        !!e.matches(".ProseMirror,[data-lexical-editor=true]") ||
-        !!(
-          e.parentElement &&
-          /kirim pesan|message muse|ask muse|send a message/i.test(
-            e.parentElement.innerText,
-          )
-        )
-      );
+      if (/\b(login|email|otp|password|sandi|passcode|comment|feedback|verification code|security code|kode verifikasi|search|cari)\b/i.test(hint)) return false;
+      return true;
     });
-    ambiguous = list.length > 1;
-    return list.length === 1 ? list[0] : null;
+
+    const score = element => {
+      const hint = [
+        element.placeholder,
+        element.getAttribute("aria-label"),
+        element.getAttribute("data-placeholder"),
+        element.getAttribute("aria-placeholder"),
+        element.getAttribute("data-testid"),
+        element.getAttribute("name"),
+        element.className,
+        element.closest("form")?.getAttribute("aria-label"),
+        element.parentElement?.innerText
+      ].join(" ");
+      let value = 0;
+      if (/message|chat|ask|prompt|composer|type|write|tanya|pesan|kirim/i.test(hint)) value += 5;
+      if (/composer|message-input|chat-input|prompt-input|textbox/i.test(hint)) value += 4;
+      if (element.matches('[role="textbox"],[contenteditable="true"],[contenteditable="plaintext-only"],.ProseMirror,[data-lexical-editor="true"]')) value += 2;
+      if (element.closest("form,[data-testid*=composer i],[data-composer]")) value += 3;
+      if (element.closest("form") && buttons(element.closest("form")).length) value += 3;
+      if (element.closest("main,[role=main]")) value += 1;
+      if (/search|cari|comment|feedback/i.test(hint)) value -= 20;
+      return value;
+    };
+    if (!candidates.length) return null;
+    const ranked = candidates.map(element => ({ element, score: score(element) }))
+      .sort((a, b) => b.score - a.score);
+    const best = ranked[0];
+    const ties = ranked.filter(item => item.score === best.score);
+    if (ties.length === 1) return best.element;
+    // A single editable field in the main chat is a safe fallback even when Muse
+    // changes its placeholder or removes accessibility labels.
+    if (candidates.length === 1 && candidates[0].closest("main,[role=main]")) return candidates[0];
+    ambiguous = true;
+    return null;
   }
   function scope(e) {
     const form = e.closest('form,[data-testid="composer"],[data-composer]');
@@ -286,7 +309,7 @@
         ),
     );
     if (candidates.length === 1) return candidates[0];
-    const submit = all(scope(e), "button[type=submit]").filter(visible);
+    const submit = all(scope(e), "button[type=submit],[role=button][type=submit]").filter(visible);
     return candidates.length === 0 &&
       submit.length === 1 &&
       !title(submit[0]) &&
@@ -916,18 +939,24 @@
     if (req.op === "inspect") return inspect(req);
     if (req.op === "diagnose") {
       const editor = composer();
+      const candidates = all(document, 'textarea,input[type="text"],input:not([type]),[contenteditable="true"],[contenteditable="plaintext-only"],[role="textbox"]')
+        .filter(visible).slice(0, 12).map(element => ({
+          tag: element.tagName,
+          role: element.getAttribute("role") || "",
+          placeholder: String(element.getAttribute("placeholder") || element.getAttribute("data-placeholder") || "").slice(0, 80),
+          aria: String(element.getAttribute("aria-label") || "").slice(0, 80),
+          testid: String(element.getAttribute("data-testid") || "").slice(0, 80),
+          editable: !!element.isContentEditable,
+          disabled: !!element.disabled
+        }));
       return {
         page: document.readyState !== "loading",
         composer: !!editor,
         send: !!(editor && sendControl(editor)),
-        task: !!(
-          last(userSelector) ||
-          last(assistantSelector) ||
-          last(
-            "[data-task-status],[data-status=working],[data-status=streaming]",
-          )
-        ),
+        task: !!(last(userSelector) || last(assistantSelector) || last(genericMessageSelector)),
         files: !!(editor && scope(editor).querySelector("input[type=file]")),
+        candidateCount: candidates.length,
+        candidates
       };
     }
     if (req.op === "teamResult") {
@@ -1040,18 +1069,15 @@
       job.text = req.text;
       job.filled = Date.now();
       job.filledText = true;
-      if (e.tagName === "TEXTAREA") {
-        Object.getOwnPropertyDescriptor(
-          HTMLTextAreaElement.prototype,
-          "value",
-        ).set.call(e, req.text);
-        e.dispatchEvent(
-          new InputEvent("input", {
-            data: req.text,
-            inputType: "insertText",
-            bubbles: true,
-          }),
-        );
+      if (e.tagName === "TEXTAREA" || e.tagName === "INPUT") {
+        const prototype = e.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(prototype, "value").set.call(e, req.text);
+        e.dispatchEvent(new InputEvent("input", {
+          data: req.text,
+          inputType: "insertText",
+          bubbles: true,
+        }));
+        e.dispatchEvent(new Event("change", { bubbles: true }));
       } else {
         e.focus();
         let inserted = false;
