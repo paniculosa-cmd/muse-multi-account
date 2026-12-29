@@ -68,14 +68,25 @@ function fixtureHtml(options = {}) {
   const sendButton = options.sendButton !== false;
   const disabled = options.disabled === true;
   const prehydrate = options.prehydrate === true;
+  const reuseAssistant = options.reuseAssistant === true;
   const historyMotion = prehydrate ? 'pending' : 'complete';
+  const reusableRows = reuseAssistant
+    ? ['one','two','three'].map((id,index) =>
+      '<div data-message-item="true" data-message-role="assistant" data-message-id="reused-' + id + '" data-reusable="true"><div class="prose">Jawaban lama ' + (index + 1) + '</div></div>'
+    ).join('')
+    : '';
+  const newChatCount = options.ambiguousNewChat === true ? 2 : (options.newChat === true ? 1 : 0);
+  const newChatButtons = Array.from({length:newChatCount},(_,index) =>
+    '<button id="new-chat-' + index + '" type="button" aria-label="New chat">New chat</button>'
+  ).join('');
   const composerAttr = prehydrate ? 'data-hatch-composer-prehydration-input="true"' : '';
   const send = sendButton
     ? '<button id="muse-send" type="button" aria-label="Send" ' + (disabled ? 'disabled' : '') + '>➤</button>'
     : '';
   return '<!doctype html><html><head><meta charset="utf-8"><title>Muse Chat fixture</title></head><body>' +
     '<main id="muse-main"><h1>Chat</h1><div id="history" role="log" style="min-height:80px" data-initial-history-motion="' + historyMotion + '"></div>' +
-    '<section id="chat-log" data-conversation-id="fixture-thread"></section></main>' +
+    '<section id="chat-log" data-conversation-id="fixture-thread">' + reusableRows + '</section></main>' +
+    '<div id="new-chat-actions">' + newChatButtons + '</div>' +
     '<section id="composer-portal"><div class="editor-wrap"><textarea aria-label="Message" placeholder="Message" ' + composerAttr + '></textarea></div></section>' +
     '<div id="global-actions">' + send + '</div>' +
     '<script>' +
@@ -102,12 +113,23 @@ function fixtureHtml(options = {}) {
       'setTimeout(() => { user.dataset.messageId = "final-" + window.sentPrompts.length; user.removeAttribute("aria-busy"); }, 900);' +
       'const thisAnswer = ++window.answerCount;' +
       'setTimeout(() => {' +
-        '[["first","Jawaban " + thisAnswer + " bagian pertama."],["middle","Jawaban " + thisAnswer + " bagian kedua."],["last","Jawaban " + thisAnswer + " penutup."]].forEach(([position,text]) => {' +
-          'const message = document.createElement("div"); message.dataset.messageItem = "true"; message.dataset.messageRole = "assistant"; message.dataset.messageId = "assistant-" + thisAnswer + "-" + position; message.dataset.messageGroupPosition = position;' +
-          'const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = text; message.append(prose); log.append(message);' +
-        '});' +
+        'const answers = [["first","Jawaban " + thisAnswer + " bagian pertama."],["middle","Jawaban " + thisAnswer + " bagian kedua."],["last","Jawaban " + thisAnswer + " penutup."]];' +
+        'const reusable = Array.from(log.querySelectorAll("[data-reusable=true]"));' +
+        'if (reusable.length >= answers.length) {' +
+          'answers.forEach(([position,text],index) => {' +
+            'const message = reusable[index]; message.dataset.messageGroupPosition = position; message.querySelector(".prose").textContent = text; log.append(message);' +
+          '});' +
+        '} else {' +
+          'answers.forEach(([position,text]) => {' +
+            'const message = document.createElement("div"); message.dataset.messageItem = "true"; message.dataset.messageRole = "assistant"; message.dataset.messageId = "assistant-" + thisAnswer + "-" + position; message.dataset.messageGroupPosition = position;' +
+            'const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = text; message.append(prose); log.append(message);' +
+          '});' +
+        '}' +
       '}, 260);' +
     '});' +
+    'document.querySelectorAll("#new-chat-actions button").forEach(button => button.addEventListener("click", () => {' +
+      'window.newChatCount = (window.newChatCount || 0) + 1; history.pushState({}, "", "/chat/new-fixture-" + window.newChatCount);' +
+    '}));' +
     '</script>' +
     '</body></html>';
 }
@@ -137,6 +159,57 @@ async function nativeSend(page, call) {
   await page.mouse.click(target.x, target.y);
   return call({ op: 'markSent' });
 }
+
+test('Muse reused assistant message nodes are attributed by the current user-turn boundary', async () => {
+  const { page, call } = await openMuseFixture({ reuseAssistant: true });
+  try {
+    const prompt = 'Halo, tes bubble yang dipakai ulang';
+    await prepareAndFill(call, prompt);
+    assert.equal(await nativeSend(page, call), 'clicked');
+    await page.waitForTimeout(950);
+    assert.equal(await call({ op: 'verify' }), 'confirmed');
+    await page.waitForTimeout(350);
+    const result = await call({ op: 'teamResult' });
+    assert.equal(result.state, 'candidate');
+    assert.match(result.response, /Jawaban 1 bagian pertama/);
+    assert.match(result.response, /Jawaban 1 bagian kedua/);
+    assert.match(result.response, /Jawaban 1 penutup/);
+    assert.doesNotMatch(result.response, /Jawaban lama/);
+    assert.equal(result.diagnostics.replyBubbles, 3);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Muse New Chat is accepted only when one unambiguous control creates a new thread', async () => {
+  const { page, call } = await openMuseFixture({ newChat: true });
+  try {
+    const prepared = await call({ op: 'newChatPrepare' });
+    assert.equal(prepared.state, 'ready');
+    assert.match(prepared.label, /new chat/i);
+    await page.mouse.click(prepared.x, prepared.y);
+    const state = await call({
+      op: 'newChatState',
+      beforeUrl: prepared.beforeUrl,
+      beforeThread: prepared.beforeThread
+    });
+    assert.equal(state.state, 'ready');
+    assert.match(state.url, /new-fixture-1/);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Muse ambiguous New Chat controls are rejected without clicking either', async () => {
+  const { page, call } = await openMuseFixture({ ambiguousNewChat: true });
+  try {
+    const prepared = await call({ op: 'newChatPrepare' });
+    assert.equal(prepared.state, 'ambiguous');
+    assert.deepEqual(await page.evaluate(() => window.newChatCount || 0), 0);
+  } finally {
+    await page.close();
+  }
+});
 
 test('Muse current textarea and global aria-label=Send button use a trusted native click', async () => {
   const { page, call } = await openMuseFixture();
