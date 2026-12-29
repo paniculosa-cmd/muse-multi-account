@@ -392,6 +392,13 @@ test('main process shares one roomProvisionJobs queue across account and group I
   }
 });
 
+test('group sends are serialized because native clicks require one visible Muse workspace', () => {
+  assert.ok(mainProcessSource.includes('for (const item of ready)'));
+  assert.ok(mainProcessSource.includes('target.view.setVisible(true)'));
+  assert.ok(mainProcessSource.includes('activeId = target.accountId'));
+  assert.ok(!mainProcessSource.includes('Promise.all(ready.map(async item =>'));
+});
+
 test('group-room archive, restore and delete actions are persisted without deleting Muse history', () => {
   assert.ok(mainProcessSource.includes('archived: item.archived === true'));
   assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:archive'"));
