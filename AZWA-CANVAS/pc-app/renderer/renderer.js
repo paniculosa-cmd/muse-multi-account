@@ -7,6 +7,8 @@ const defaultState = {
   theme: 'dark',
   autoTokenRefresh: true,
   groupName: 'Chat grup',
+  groupChats: [{ id: 'group-main', title: 'Chat grup', createdAt: Date.now(), fresh: false, threads: {} }],
+  activeGroupChatId: 'group-main',
   accounts: [
     { id: 'account-01', name: 'Panic', nameMode: 'manual', teamRole: 'Bos' },
     { id: 'account-02', name: 'Kero', nameMode: 'manual', teamRole: 'Wakil Bos' }
@@ -21,11 +23,14 @@ let logs = [];
 let fullWorkspace = false;
 let tokenRefreshInProgress = false;
 let groupMessages = [];
-let groupMembersState = new Map();
+let activeGroupChatId = 'group-main';
+let groupMembersByRoom = new Map();
 let groupJobId = null;
+let groupJobRoomId = null;
 let groupAwaitingJob = false;
 let groupBusy = false;
 let groupPendingMessages = new Map();
+let roomProvisionStatus = new Map();
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -222,19 +227,47 @@ function emailDisplayName(email) {
   if (!cleaned) return '';
   return cleaned.split(/\s+/).map(part => part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : '').join(' ');
 }
+function currentGroupRoom() {
+  return state.groupChats?.find(room => room.id === activeGroupChatId) ||
+    state.groupChats?.[0] || { id: 'group-main', title: state.groupName || 'Chat grup', threads: {} };
+}
+function groupMessagesKey(roomId) {
+  return 'azwa-group-chat-messages:' + roomId;
+}
+function getGroupRoomMembers(roomId = activeGroupChatId) {
+  if (!groupMembersByRoom.has(roomId)) groupMembersByRoom.set(roomId, new Map());
+  return groupMembersByRoom.get(roomId);
+}
 function groupDisplayName(account, email = '') {
   if (account.nameMode !== 'auto' && account.name) return account.name;
   return emailDisplayName(email) || account.name || 'Akun Muse';
 }
 function renderGroupTitle() {
+  const room = currentGroupRoom();
   const title = $('groupChatTitle');
-  if (title) title.textContent = state.groupName || 'Chat grup';
+  if (title) title.textContent = room.title || 'Chat grup';
+}
+function renderGroupTabs() {
+  const host = $('groupChatTabs');
+  if (!host) return;
+  const rooms = Array.isArray(state.groupChats) ? state.groupChats : [];
+  host.innerHTML = rooms.map(room =>
+    '<button type="button" class="group-room-tab ' + (room.id === activeGroupChatId ? 'active' : '') +
+    '" data-group-room="' + esc(room.id) + '" title="' + esc(room.title) + '">' +
+    '<span class="group-room-dot"></span><span>' + esc(room.title) + '</span></button>'
+  ).join('');
+  host.querySelectorAll('[data-group-room]').forEach(button => {
+    button.onclick = () => switchGroupRoom(button.dataset.groupRoom);
+  });
+  const newButton = $('newGroupChat');
+  if (newButton) newButton.disabled = groupBusy || !!roomProvisionStatus.get(activeGroupChatId)?.running;
 }
 function renderGroupMembers() {
   const host = $('groupMembers');
   if (!host) return;
+  const liveMembers = getGroupRoomMembers();
   const members = state.accounts.map((account, index) => {
-    const live = groupMembersState.get(account.id);
+    const live = liveMembers.get(account.id);
     const name = live?.displayName || groupDisplayName(account, live?.email || '');
     const status = live?.status || 'idle';
     const statusText = {
@@ -251,18 +284,39 @@ function renderGroupMembers() {
       '"><i class="group-member-dot"></i>' + esc(name) + '</span>';
   });
   host.innerHTML = members.join('');
-  const active = [...groupMembersState.values()].filter(item => ['ready','sending','thinking','done'].includes(item.status)).length;
+  const active = [...liveMembers.values()].filter(item => ['ready','sending','thinking','done'].includes(item.status)).length;
   const label = $('groupStatus');
   if (label && !groupBusy) label.textContent = active ? active + ' akun siap' : state.accounts.length + ' akun terdaftar';
 }
-function saveGroupMessages() {
-  try { localStorage.setItem('azwa-group-chat-messages', JSON.stringify(groupMessages.slice(-250))); } catch {}
+function saveGroupMessages(roomId = activeGroupChatId, messages = groupMessages) {
+  try { localStorage.setItem(groupMessagesKey(roomId), JSON.stringify(messages.slice(-250))); } catch {}
+}
+function readGroupRoomMessages(roomId) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(groupMessagesKey(roomId)) || '[]');
+    if (Array.isArray(stored)) return stored.slice(-250);
+  } catch {}
+  if (roomId === 'group-main') {
+    try {
+      const legacy = JSON.parse(localStorage.getItem('azwa-group-chat-messages') || '[]');
+      if (Array.isArray(legacy)) {
+        const migrated = legacy.slice(-250);
+        localStorage.setItem(groupMessagesKey(roomId), JSON.stringify(migrated));
+        return migrated;
+      }
+    } catch {}
+  }
+  return [];
+}
+function loadGroupRoomMessages(roomId = activeGroupChatId) {
+  groupMessages = readGroupRoomMessages(roomId);
+  renderGroupMessages();
 }
 function renderGroupMessages() {
   const host = $('groupMessages');
   if (!host) return;
   if (!groupMessages.length) {
-    host.innerHTML = '<div class="group-empty"><div class="group-empty-icon">✦</div><h2>Mulai diskusi dengan tim</h2><p>Ketik pertanyaan di bawah. AZWA akan mengirimkannya ke semua akun Muse yang sudah login, lalu menampilkan jawaban masing-masing di sini.</p></div>';
+    host.innerHTML = '<div class="group-empty"><div class="group-empty-icon">✦</div><h2>Mulai diskusi dengan tim</h2><p>Ketik pertanyaan di bawah. Semua akun Muse yang sudah terhubung ke ruang ini akan menjawab di sini. Riwayat asli tetap tersimpan pada setiap akun Muse.</p></div>';
     return;
   }
   host.innerHTML = groupMessages.slice(-250).map(message => {
@@ -278,27 +332,42 @@ function renderGroupMessages() {
   }).join('');
   host.scrollTop = host.scrollHeight;
 }
-function addGroupMessage(message) {
+function appendGroupMessageToRoom(roomId, message) {
+  const messages = readGroupRoomMessages(roomId);
   const entry = {
     id: message.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
     time: Date.now(),
     ...message
   };
-  groupMessages.push(entry);
-  groupMessages = groupMessages.slice(-250);
-  saveGroupMessages();
-  renderGroupMessages();
+  messages.push(entry);
+  const limited = messages.slice(-250);
+  saveGroupMessages(roomId, limited);
+  if (roomId === activeGroupChatId) {
+    groupMessages = limited;
+    renderGroupMessages();
+  }
   return entry.id;
 }
-function updateGroupMessage(id, patch) {
-  const index = groupMessages.findIndex(item => item.id === id);
+function updateGroupMessageInRoom(roomId, id, patch) {
+  const messages = readGroupRoomMessages(roomId);
+  const index = messages.findIndex(item => item.id === id);
   if (index < 0) return;
-  groupMessages[index] = { ...groupMessages[index], ...patch };
-  saveGroupMessages();
-  renderGroupMessages();
+  messages[index] = { ...messages[index], ...patch };
+  saveGroupMessages(roomId, messages);
+  if (roomId === activeGroupChatId) {
+    groupMessages = messages;
+    renderGroupMessages();
+  }
+}
+function addGroupMessage(message) {
+  return appendGroupMessageToRoom(activeGroupChatId, message);
+}
+function updateGroupMessage(id, patch) {
+  updateGroupMessageInRoom(activeGroupChatId, id, patch);
 }
 function renderGroupChat() {
   renderGroupTitle();
+  renderGroupTabs();
   renderGroupMembers();
   renderGroupMessages();
 }
@@ -306,6 +375,7 @@ function setGroupBusy(value) {
   groupBusy = !!value;
   if ($('groupSend')) $('groupSend').disabled = groupBusy;
   if ($('groupInput')) $('groupInput').disabled = groupBusy;
+  renderGroupTabs();
   if ($('groupStatus') && groupBusy) $('groupStatus').textContent = 'Mengirim ke akun yang login…';
 }
 async function sendGroupPrompt() {
@@ -316,84 +386,166 @@ async function sendGroupPrompt() {
   const input = $('groupInput');
   const prompt = input.value.trim();
   if (!prompt) return;
+  const roomId = activeGroupChatId;
   input.value = '';
-  addGroupMessage({ kind: 'user', text: prompt });
-  groupMembersState = new Map(state.accounts.map(account => [
+  input.style.height = 'auto';
+  appendGroupMessageToRoom(roomId, { kind: 'user', text: prompt });
+  groupMembersByRoom.set(roomId, new Map(state.accounts.map(account => [
     account.id,
     { displayName: groupDisplayName(account), status: 'checking' }
-  ]));
+  ])));
   renderGroupMembers();
   groupAwaitingJob = true;
   groupJobId = null;
+  groupJobRoomId = roomId;
   setGroupBusy(true);
-  $('groupStatus').textContent = 'Memeriksa akun Muse…';
+  $('groupStatus').textContent = 'Memeriksa percakapan Muse di ruang ini…';
   try {
-    const result = await window.azwa.sendGroupMessage(prompt);
+    const result = await window.azwa.sendGroupMessage(prompt, roomId);
     groupJobId = result.jobId;
+    groupJobRoomId = result.groupChatId || roomId;
   } catch (error) {
     groupAwaitingJob = false;
     setGroupBusy(false);
-    addGroupMessage({ kind: 'system', status: 'failed', text: 'Pertanyaan belum terkirim: ' + error.message });
+    appendGroupMessageToRoom(roomId, { kind: 'system', status: 'failed', text: 'Pertanyaan belum terkirim: ' + error.message });
     $('groupStatus').textContent = 'Gagal mengirim';
   }
 }
 function handleGroupChatEvent(event) {
   if (!groupJobId && groupAwaitingJob) groupJobId = event.jobId;
   if (event.jobId !== groupJobId) return;
+  const roomId = event.groupChatId || groupJobRoomId || activeGroupChatId;
+  const members = getGroupRoomMembers(roomId);
   if (event.kind === 'job-started') {
-    addGroupMessage({ kind: 'system', text: 'AZWA sedang memeriksa ' + event.total + ' sesi akun Muse.' });
+    appendGroupMessageToRoom(roomId, { kind: 'system', text: 'AZWA sedang memeriksa ' + event.total + ' sesi akun Muse.' });
   } else if (event.kind === 'account-status') {
-    groupMembersState.set(event.accountId, {
+    members.set(event.accountId, {
       displayName: event.displayName,
       email: event.email || '',
       status: event.status,
       reason: event.reason || ''
     });
-    renderGroupMembers();
+    if (roomId === activeGroupChatId) renderGroupMembers();
     if (event.status === 'ready') {
-      const id = addGroupMessage({
+      const id = appendGroupMessageToRoom(roomId, {
         kind: 'agent',
         displayName: event.displayName,
         accountId: event.accountId,
         status: 'pending',
-        text: 'Menyiapkan jawaban…'
+        text: 'Muse menerima pertanyaan. Menunggu jawaban…'
       });
-      groupPendingMessages.set(event.accountId, id);
+      groupPendingMessages.set(roomId + ':' + event.accountId, id);
     } else if (event.status === 'failed') {
-      const pendingId = groupPendingMessages.get(event.accountId);
-      if (pendingId) updateGroupMessage(pendingId, {
+      const pendingId = groupPendingMessages.get(roomId + ':' + event.accountId);
+      if (pendingId) updateGroupMessageInRoom(roomId, pendingId, {
         status: 'failed',
         text: 'Tidak dapat menjawab: ' + (event.reason || 'Terjadi kesalahan.')
       });
-      else addGroupMessage({ kind: 'system', text: (event.displayName || 'Akun') + ' tidak dapat ikut: ' + (event.reason || 'terjadi kesalahan.') });
+      else appendGroupMessageToRoom(roomId, { kind: 'system', text: (event.displayName || 'Akun') + ' tidak dapat ikut: ' + (event.reason || 'terjadi kesalahan.') });
     } else if (event.status === 'skipped') {
-      addGroupMessage({ kind: 'system', text: (event.displayName || 'Akun') + ' tidak ikut: ' + (event.reason || 'akun belum siap.') });
+      appendGroupMessageToRoom(roomId, { kind: 'system', text: (event.displayName || 'Akun') + ' tidak ikut: ' + (event.reason || 'akun belum siap.') });
     }
   } else if (event.kind === 'reply') {
-    const pendingId = groupPendingMessages.get(event.accountId);
+    const pendingId = groupPendingMessages.get(roomId + ':' + event.accountId);
     const text = event.response || '(Muse mengembalikan jawaban kosong.)';
-    if (pendingId) updateGroupMessage(pendingId, { status: 'done', displayName: event.displayName, text });
-    else addGroupMessage({ kind: 'agent', displayName: event.displayName, text });
+    if (pendingId) updateGroupMessageInRoom(roomId, pendingId, { status: 'done', displayName: event.displayName, text });
+    else appendGroupMessageToRoom(roomId, { kind: 'agent', displayName: event.displayName, text });
   } else if (event.kind === 'job-completed') {
-    const done = [...groupMembersState.values()].filter(item => item.status === 'done').length;
-    const skipped = [...groupMembersState.values()].filter(item => item.status === 'skipped' || item.status === 'failed').length;
-    addGroupMessage({ kind: 'system', text: 'Diskusi selesai. ' + done + ' akun menjawab, ' + skipped + ' akun tidak ikut atau gagal.' });
+    const done = [...members.values()].filter(item => item.status === 'done').length;
+    const skipped = [...members.values()].filter(item => item.status === 'skipped' || item.status === 'failed').length;
+    appendGroupMessageToRoom(roomId, { kind: 'system', text: 'Diskusi selesai. ' + done + ' akun menjawab, ' + skipped + ' akun tidak ikut atau gagal.' });
     groupAwaitingJob = false;
     setGroupBusy(false);
-    $('groupStatus').textContent = done + ' jawaban diterima';
     groupPendingMessages.clear();
+    if (roomId === activeGroupChatId) $('groupStatus').textContent = done + ' jawaban diterima';
   } else if (event.kind === 'job-failed') {
-    addGroupMessage({ kind: 'system', status: 'failed', text: 'Diskusi gagal: ' + event.message });
+    appendGroupMessageToRoom(roomId, { kind: 'system', status: 'failed', text: 'Diskusi gagal: ' + event.message });
     groupAwaitingJob = false;
     setGroupBusy(false);
-    $('groupStatus').textContent = 'Diskusi gagal';
     groupPendingMessages.clear();
+    if (roomId === activeGroupChatId) $('groupStatus').textContent = 'Diskusi gagal';
+  }
+}
+async function switchGroupRoom(roomId) {
+  if (roomId === activeGroupChatId) return;
+  if (groupBusy) {
+    alert('Tunggu semua akun selesai menjawab sebelum berpindah ruang.');
+    return;
+  }
+  const room = state.groupChats?.find(item => item.id === roomId);
+  if (!room) return;
+  $('groupStatus').textContent = 'Membuka percakapan Muse untuk ruang ini…';
+  try {
+    await window.azwa.activateGroupChat(roomId);
+    activeGroupChatId = roomId;
+    state.activeGroupChatId = roomId;
+    loadGroupRoomMessages(roomId);
+    renderGroupChat();
+    await saveState();
+    $('crumb').textContent = pageLabel('ai-team');
+    $('groupStatus').textContent = 'Ruang aktif';
+  } catch (error) {
+    $('groupStatus').textContent = 'Gagal membuka ruang';
+    alert('Tidak dapat membuka ruang: ' + error.message);
+  }
+}
+async function createNewGroupRoom() {
+  if (groupBusy) {
+    alert('Tunggu semua akun selesai menjawab sebelum membuat Chat baru.');
+    return;
+  }
+  const button = $('newGroupChat');
+  if (button) button.disabled = true;
+  try {
+    const result = await window.azwa.createGroupChat();
+    const room = result.room;
+    state.groupChats = [room, ...(state.groupChats || []).filter(item => item.id !== room.id)];
+    state.activeGroupChatId = room.id;
+    activeGroupChatId = room.id;
+    groupMembersByRoom.set(room.id, new Map());
+    groupMessages = [];
+    groupPendingMessages.clear();
+    renderGroupChat();
+    $('crumb').textContent = pageLabel('ai-team');
+    $('groupStatus').textContent = 'Menyiapkan percakapan baru di akun Muse…';
+    appendGroupMessageToRoom(room.id, {
+      kind: 'system',
+      text: 'Ruang baru dibuat. AZWA sedang menyiapkan percakapan Muse terpisah untuk tiap akun. Chat lama tetap tersimpan.'
+    });
+    await saveState();
+  } catch (error) {
+    alert('Tidak dapat membuat Chat baru: ' + error.message);
+    if (button) button.disabled = false;
+  }
+}
+function handleGroupRoomEvent(event) {
+  const roomId = event.groupChatId;
+  if (!roomId) return;
+  if (event.kind === 'provision-started') {
+    roomProvisionStatus.set(roomId, { running: true, total: event.total, done: 0 });
+    if (roomId === activeGroupChatId) $('groupStatus').textContent = 'Menyiapkan ' + event.total + ' percakapan Muse…';
+    renderGroupTabs();
+  } else if (event.kind === 'provision-account') {
+    const status = roomProvisionStatus.get(roomId) || { running: true, total: state.accounts.length, done: 0 };
+    status.done++;
+    roomProvisionStatus.set(roomId, status);
+    if (roomId === activeGroupChatId) {
+      if (event.status === 'ready') $('groupStatus').textContent = (event.displayName || 'Akun') + ' siap';
+      else if (event.status === 'skipped') $('groupStatus').textContent = (event.displayName || 'Akun') + ' belum siap';
+    }
+  } else if (event.kind === 'provision-completed') {
+    roomProvisionStatus.set(roomId, { running: false, total: state.accounts.length, done: state.accounts.length });
+    window.azwa.getSettings().then(settings => {
+      state = settings;
+      renderGroupChat();
+    }).catch(() => renderGroupTabs());
+    if (roomId === activeGroupChatId) $('groupStatus').textContent = 'Percakapan akun siap. Riwayat lama tetap tersimpan.';
   }
 }
 function pageLabel(next) {
   return next === 'account' ? (currentAccount()?.name || 'Workspace') :
     ({ dashboard: 'Dashboard', accounts: 'Accounts', monitor: 'Monitor',
-       'ai-team': state.groupName || 'Chat grup', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
+       'ai-team': currentGroupRoom().title || state.groupName || 'Chat grup', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
        settings: 'Settings' }[next] || next);
 }
 function setPage(next) {
@@ -565,12 +717,17 @@ $('openMuse').onclick = () => openAccount(accountId);
 $('openMuse2').onclick = () => openAccount(accountId);
 $('fullToggle').onclick = () => setFullWorkspace(!fullWorkspace);
 $('editGroupName').onclick = async () => {
-  const value = prompt('Nama ruang diskusi:', state.groupName || 'Chat grup');
+  const room = currentGroupRoom();
+  const value = prompt('Nama ruang diskusi:', room.title || 'Chat grup');
   if (value === null) return;
-  state.groupName = value.trim().slice(0, 60) || 'Chat grup';
+  room.title = value.trim().slice(0, 60) || 'Chat grup';
+  state.groupName = room.title;
   await saveState();
+  renderGroupChat();
   $('crumb').textContent = pageLabel('ai-team');
 };
+$('newGroupChat').onclick = createNewGroupRoom;
+window.azwa.onGroupRoomEvent(handleGroupRoomEvent);
 $('groupSend').onclick = sendGroupPrompt;
 $('groupInput').addEventListener('keydown', event => {
   if (event.key === 'Enter' && !event.shiftKey) {
@@ -650,8 +807,9 @@ document.querySelectorAll('.page').forEach(element => element.addEventListener('
     if (Array.isArray(stored)) logs = stored.slice(-100);
   } catch {}
   try {
-    const storedMessages = JSON.parse(localStorage.getItem('azwa-group-chat-messages') || '[]');
-    if (Array.isArray(storedMessages)) groupMessages = storedMessages.slice(-250);
+    activeGroupChatId = state.activeGroupChatId || state.groupChats?.[0]?.id || 'group-main';
+    const storedMessages = readGroupRoomMessages(activeGroupChatId);
+    groupMessages = storedMessages.slice(-250);
   } catch {}
   try { sessionStats = await window.azwa.getSessionStats(); } catch {}
   renderAll();
