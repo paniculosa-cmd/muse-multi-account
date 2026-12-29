@@ -1093,9 +1093,12 @@ ipcMain.handle('muse:open-account', async (event, id) => {
   const settings = readSettings();
   const room = groupRoomById(settings.activeGroupChatId, settings);
   let savedThread = room?.threads?.[id];
-  if (!savedThread && room && !room.fresh && trustedMuseView(view)) {
-    savedThread = view.webContents.getURL();
-    if (validMuseUrl(savedThread)) saveGroupThread(room.id, id, savedThread);
+  if (!savedThread && room && !room.fresh) {
+    await waitForMusePage(view);
+    if (trustedMuseView(view)) {
+      savedThread = view.webContents.getURL();
+      if (validMuseUrl(savedThread)) saveGroupThread(room.id, id, savedThread);
+    }
   }
   if (savedThread && validMuseUrl(savedThread) && view.webContents.getURL() !== savedThread) {
     await navigateAccountToThread(id, savedThread);
