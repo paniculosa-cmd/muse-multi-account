@@ -833,6 +833,10 @@ $('editGroupName').onclick = async () => {
   $('crumb').textContent = pageLabel('ai-team');
 };
 $('newGroupChat').onclick = createNewGroupRoom;
+$('toggleArchivedRooms').onclick = () => {
+  showArchivedRooms = !showArchivedRooms;
+  renderGroupTabs();
+};
 window.azwa.onGroupRoomEvent(handleGroupRoomEvent);
 $('groupSend').onclick = sendGroupPrompt;
 $('groupInput').addEventListener('keydown', event => {
