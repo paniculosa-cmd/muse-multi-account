@@ -209,3 +209,11 @@ body.workspace-full .sidebar{gap:15px}
 .group-composer-foot #groupStatus{margin-left:auto;text-align:right}
 @media(max-width:700px){#p-ai-team.active{padding:14px 10px 10px}.group-message{max-width:96%}.group-messages{padding:11px}.group-chat-header .tag{display:none}}
 @media(max-height:680px){#p-ai-team.active{height:calc(100vh - 60px)}.group-chat-header{margin-bottom:0}.group-messages{padding:10px}.group-composer{padding:8px}}
+
+/* v0.9: group conversation header alignment */
+.group-chat-page .top .crumb{display:none}
+.group-chat-page .top{min-height:40px;height:40px;justify-content:flex-end;border-bottom:0}
+.group-chat-page #p-ai-team.active{padding-top:4px}
+.group-chat-page .group-chat-header{margin-top:0}
+.group-chat-page .group-title-wrap h1{font-size:clamp(25px,2.15vw,32px)}
+.group-chat-page .group-subtitle{margin-top:2px}
