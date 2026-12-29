@@ -18,6 +18,7 @@ let teamBridgeScript = null;
 let groupJobRunning = false;
 let win = null;
 let activeId = null;
+let activeGroupViewKey = null;
 let bounds = { x: 250, y: 160, width: 900, height: 600 };
 const views = new Map();
 // Group threads use isolated WebContentsViews that share only the account's
@@ -522,6 +523,7 @@ async function createMuseChatForAccount(account, groupChatId) {
     throw new Error('Muse tidak mengonfirmasi percakapan baru. Riwayat lama tidak dihapus; AZWA tidak akan mengirim ke ruang yang belum terverifikasi.');
   } finally {
     view.setVisible(false);
+    if (activeGroupViewKey === groupViewKey(groupChatId, account.id)) activeGroupViewKey = null;
     if (activeId === account.id) activeId = null;
   }
 }
@@ -849,7 +851,8 @@ async function runGroupChatJob(job) {
       target.view.setBounds(bounds);
       target.view.setVisible(true);
       target.view.webContents.focus();
-      activeId = target.accountId;
+      activeId = null;
+      activeGroupViewKey = groupViewKey(job.groupChatId, target.accountId);
       await delay(250);
       groupEvent(job.id, {
         kind: 'account-status', accountId: target.accountId,
@@ -874,6 +877,7 @@ async function runGroupChatJob(job) {
         });
       } finally {
         target.view.setVisible(false);
+        if (activeGroupViewKey === groupViewKey(job.groupChatId, target.accountId)) activeGroupViewKey = null;
         if (activeId === target.accountId) activeId = null;
       }
     }
@@ -946,7 +950,9 @@ function createView(id) {
 }
 function hideViews() {
   for (const view of views.values()) view.setVisible(false);
+  for (const view of groupViews.values()) view.setVisible(false);
   activeId = null;
+  activeGroupViewKey = null;
 }
 function createWindow() {
   win = new BrowserWindow({
@@ -972,12 +978,19 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('resize', () => {
     if (activeId !== null) views.get(activeId)?.setBounds(bounds);
+    for (const view of groupViews.values()) {
+      if (view.isVisible()) view.setBounds(bounds);
+    }
   });
   win.on('closed', () => {
     for (const view of views.values()) {
       if (!view.webContents.isDestroyed()) view.webContents.close();
     }
     views.clear();
+    for (const view of groupViews.values()) {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+    }
+    groupViews.clear();
     win = null;
   });
 }
