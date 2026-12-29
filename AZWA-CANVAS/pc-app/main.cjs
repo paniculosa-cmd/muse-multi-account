@@ -517,23 +517,45 @@ function roomEvent(groupChatId, data) {
   if (win && !win.isDestroyed()) win.webContents.send('group-chat:room-event', { groupChatId, ...data });
 }
 async function provisionGroupChatThreads(groupChatId) {
-  const settings = readSettings();
-  const room = groupRoomById(groupChatId, settings);
+  let settings = readSettings();
+  let room = groupRoomById(groupChatId, settings);
   if (!room) return;
   const accounts = settings.accounts;
   roomEvent(groupChatId, { kind: 'provision-started', total: accounts.length });
-  await Promise.all(accounts.map(async account => {
+  // New Chat clicks require a real, focused WebContentsView. Provision sequentially so
+  // account views never compete for the one visible/native-input surface.
+  for (const account of accounts) {
+    settings = readSettings();
+    room = groupRoomById(groupChatId, settings);
+    if (!room) break;
+    if (room.threads[account.id] && validMuseUrl(room.threads[account.id])) {
+      roomEvent(groupChatId, {
+        kind: 'provision-account', accountId: account.id, displayName: account.name,
+        status: 'existing'
+      });
+      continue;
+    }
+    if (!room.fresh) {
+      roomEvent(groupChatId, {
+        kind: 'provision-account', accountId: account.id, displayName: account.name,
+        status: 'not-created'
+      });
+      continue;
+    }
     try {
       const created = await createMuseChatForAccount(account);
       saveGroupThread(groupChatId, account.id, created.url);
-      roomEvent(groupChatId, { kind: 'provision-account', accountId: account.id, displayName: account.name, status: 'ready' });
+      roomEvent(groupChatId, {
+        kind: 'provision-account', accountId: account.id, displayName: account.name,
+        status: 'ready'
+      });
     } catch (error) {
       roomEvent(groupChatId, {
         kind: 'provision-account', accountId: account.id, displayName: account.name,
         status: 'skipped', reason: String(error.message || error)
       });
     }
-  }));
+  }
   roomEvent(groupChatId, { kind: 'provision-completed', threads: groupRoomById(groupChatId)?.threads || {} });
 }
 async function activateGroupChat(groupChatId) {
@@ -674,6 +696,16 @@ async function sendGroupMessageToAccount(job, target) {
 
 async function runGroupChatJob(job) {
   try {
+    const initialRoom = groupRoomById(job.groupChatId);
+    if (!initialRoom) throw new Error('Ruang Chat grup tidak ditemukan.');
+    if (initialRoom.fresh) {
+      let provisioning = roomProvisionJobs.get(job.groupChatId);
+      if (!provisioning) {
+        provisioning = provisionGroupChatThreads(job.groupChatId).finally(() => roomProvisionJobs.delete(job.groupChatId));
+        roomProvisionJobs.set(job.groupChatId, provisioning);
+      }
+      await provisioning;
+    }
     const accounts = readSettings().accounts;
     groupEvent(job.id, { kind: 'job-started', total: accounts.length, prompt: job.prompt });
     const checked = await Promise.all(accounts.map(async account => {
