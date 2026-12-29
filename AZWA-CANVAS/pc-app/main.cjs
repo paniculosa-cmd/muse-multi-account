@@ -367,18 +367,39 @@ async function sendGroupMessageToAccount(job, target) {
   if (result !== 'ok') throw new Error('Persiapan pesan gagal: ' + String(result));
   result = await callTeamMuse(target.accountId, view, { op: 'fill', id: deliveryId, text: job.prompt });
   if (result !== 'ok') throw new Error('Kolom pesan tidak dapat diisi: ' + String(result));
+
   let clicked = false;
-  for (let attempt = 0; attempt < 30; attempt++) {
+  let sendResult = 'wait';
+  // Muse may keep its Send button disabled while the editor updates. Match the
+  // independent Muse provider behavior: allow up to 60 seconds for readiness.
+  for (let attempt = 0; attempt < 90; attempt++) {
     if (job.stopRequested) {
       await callTeamMuse(target.accountId, view, { op: 'clear', id: deliveryId, force: true });
       throw new Error('Pengiriman dihentikan sebelum tombol kirim ditekan.');
     }
     result = await callTeamMuse(target.accountId, view, { op: 'send', id: deliveryId });
+    sendResult = result;
     if (result === 'clicked') { clicked = true; break; }
     if (result === 'wait') { await delay(650); continue; }
+    if (result === 'send-missing') break;
     throw new Error('Status pengiriman: ' + String(result));
   }
-  if (!clicked) throw new Error('Tombol kirim belum siap; pesan tidak diulang otomatis.');
+  if (!clicked) {
+    const diagnosis = await callTeamMuse(target.accountId, view, { op: 'diagnose' }).catch(() => null);
+    const candidates = Array.isArray(diagnosis?.sendCandidates) ? diagnosis.sendCandidates : [];
+    const candidateText = candidates.length
+      ? candidates.map(item =>
+          (item.label || '(tanpa label)') +
+          (item.testid ? ' [' + item.testid + ']' : '') +
+          (item.disabled ? ' (nonaktif)' : '')
+        ).join(', ')
+      : 'tidak ada tombol Send yang terlihat';
+    if (sendResult === 'send-missing') {
+      throw new Error('Kolom pesan Muse ditemukan, tetapi tombol kirim tidak ditemukan. Kandidat: ' + candidateText);
+    }
+    throw new Error('Tombol kirim Muse masih nonaktif setelah menunggu hingga 60 detik. Kandidat: ' + candidateText);
+  }
+
   let verified = false;
   for (let attempt = 0; attempt < 18; attempt++) {
     result = await callTeamMuse(target.accountId, view, { op: 'verify', id: deliveryId });
@@ -408,8 +429,9 @@ async function sendGroupMessageToAccount(job, target) {
       if (stableCount >= 2) return result.response.slice(0, 16000);
     }
   }
-  throw new Error('Belum ada jawaban yang stabil dari Muse dalam batas waktu.');
+  throw new Error('Muse belum memberikan jawaban stabil dalam batas waktu. Pesan mungkin sudah terkirim; periksa workspace akun ini.');
 }
+
 async function runGroupChatJob(job) {
   try {
     const accounts = readSettings().accounts;
