@@ -398,6 +398,7 @@ function pageLabel(next) {
 }
 function setPage(next) {
   page = next;
+  document.body.classList.toggle('group-chat-page', next === 'ai-team');
   document.querySelectorAll('.page').forEach(element => element.classList.remove('active'));
   $('p-' + next).classList.add('active');
   document.querySelectorAll('[data-page]').forEach(button =>
