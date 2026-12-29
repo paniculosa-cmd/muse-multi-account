@@ -73,6 +73,7 @@ function fixtureHtml(options = {}) {
   const disabled = options.disabled === true;
   const prehydrate = options.prehydrate === true;
   const reuseAssistant = options.reuseAssistant === true;
+  const missingUserRole = options.missingUserRole === true;
   const historyMotion = prehydrate ? 'pending' : 'complete';
   const reusableRows = reuseAssistant
     ? ['one','two','three'].map((id,index) =>
@@ -111,7 +112,7 @@ function fixtureHtml(options = {}) {
       'window.lastClickTrusted = event.isTrusted;' +
       'if (!editor.value.trim() || sendButton.disabled) return;' +
       'const prompt = editor.value; editor.value = ""; window.sentPrompts.push(prompt);' +
-      'const user = document.createElement("div"); user.dataset.messageItem = "true"; user.dataset.messageRole = "user"; user.dataset.messageId = "optimistic-" + window.sentPrompts.length; user.setAttribute("aria-busy","true");' +
+      'const user = document.createElement("div"); user.dataset.messageItem = "true"; ' + (missingUserRole ? '' : 'user.dataset.messageRole = "user";') + ' user.dataset.messageId = "optimistic-" + window.sentPrompts.length; user.setAttribute("aria-busy","true");' +
       'const author = document.createElement("span"); author.className = "author-label"; author.textContent = "You"; user.append(author);' +
       'const userBody = document.createElement("div"); userBody.className = "prose"; userBody.textContent = prompt; user.append(userBody); log.append(user);' +
       'setTimeout(() => { user.dataset.messageId = "final-" + window.sentPrompts.length; user.removeAttribute("aria-busy"); }, 900);' +
@@ -163,6 +164,27 @@ async function nativeSend(page, call) {
   await page.mouse.click(target.x, target.y);
   return call({ op: 'markSent' });
 }
+
+test('Muse replies are mirrored even when the user message role marker is absent', async () => {
+  const { page, call } = await openMuseFixture({ missingUserRole: true });
+  try {
+    const prompt = 'Halo, tes fallback balasan assistant';
+    await prepareAndFill(call, prompt);
+    assert.equal(await nativeSend(page, call), 'clicked');
+    await page.waitForTimeout(1050);
+    assert.equal(await call({ op: 'verify' }), 'confirmed-reply-fallback');
+    await page.waitForTimeout(350);
+    const result = await call({ op: 'teamResult' });
+    assert.equal(result.state, 'candidate');
+    assert.match(result.response, /Jawaban 1 bagian pertama/);
+    assert.match(result.response, /Jawaban 1 bagian kedua/);
+    assert.match(result.response, /Jawaban 1 penutup/);
+    assert.equal(result.diagnostics.userMarkerMatched, false);
+    assert.equal(result.diagnostics.fallbackReplyMode, true);
+  } finally {
+    await page.close();
+  }
+});
 
 test('Muse reused assistant message nodes are attributed by the current user-turn boundary', async () => {
   const { page, call } = await openMuseFixture({ reuseAssistant: true });
