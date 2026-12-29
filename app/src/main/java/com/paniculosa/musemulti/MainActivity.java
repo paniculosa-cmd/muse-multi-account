@@ -26,14 +26,14 @@ public class MainActivity extends Activity {
         root.setBackgroundColor(bg);
 
         TextView title = new TextView(this);
-        title.setText("Muse Multi Account");
+        title.setText("AZWA CANVAS");
         title.setTextColor(Color.WHITE);
         title.setTextSize(26);
         title.setTypeface(null, Typeface.BOLD);
         root.addView(title);
 
         TextView subtitle = new TextView(this);
-        subtitle.setText("Pilih profil untuk membuka sesi browser terpisah.");
+        subtitle.setText("Mobile · 10 workspace Muse dengan sesi login terpisah. Pilih akun untuk mulai.");
         subtitle.setTextColor(0xFFB9BBC8);
         subtitle.setTextSize(14);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
@@ -44,7 +44,7 @@ public class MainActivity extends Activity {
             final int number = i;
             Button b = new Button(this);
             b.setAllCaps(false);
-            b.setText("Akun " + i + "     ›");
+            b.setText((i == 1 ? "Panic" : i == 2 ? "Kero" : "Akun " + i) + "     ›");
             b.setTextSize(16);
             b.setTextColor(Color.WHITE);
             b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
