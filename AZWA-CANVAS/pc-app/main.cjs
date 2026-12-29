@@ -401,9 +401,25 @@ async function createMuseChatForAccount(account) {
   try {
     await assertMuseLoggedIn(view);
     let prepared = null;
+    let mainChatNavigationClicked = false;
     for (let attempt = 0; attempt < 30; attempt++) {
       prepared = await callTeamMuse(account.id, view, { op: 'newChatPrepare' });
       if (prepared?.state === 'ready') break;
+      if (prepared?.state === 'navigate-main') {
+        if (!mainChatNavigationClicked) {
+          const x = Math.round(prepared.x), y = Math.round(prepared.y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Posisi tombol kembali ke Chat utama tidak valid.');
+          view.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+          view.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+          view.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+          mainChatNavigationClicked = true;
+        }
+        await delay(900);
+        continue;
+      }
+      if (prepared?.state === 'ambiguous-navigation') {
+        throw new Error('Muse menampilkan lebih dari satu kontrol kembali ke Chat utama; AZWA tidak memilih secara acak.');
+      }
       if (prepared?.state === 'history-loading' || prepared?.state === 'not-ready' || prepared === 'missing') {
         await delay(500);
         continue;
