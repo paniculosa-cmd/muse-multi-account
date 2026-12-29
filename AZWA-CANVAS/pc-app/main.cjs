@@ -397,6 +397,7 @@ async function createMuseChatForAccount(account) {
   hideViews();
   view.setBounds(bounds);
   view.setVisible(true);
+  view.webContents.focus();
   activeId = account.id;
   try {
     await assertMuseLoggedIn(view);
@@ -804,6 +805,7 @@ async function runGroupChatJob(job) {
       hideViews();
       target.view.setBounds(bounds);
       target.view.setVisible(true);
+      target.view.webContents.focus();
       activeId = target.accountId;
       await delay(250);
       groupEvent(job.id, {
