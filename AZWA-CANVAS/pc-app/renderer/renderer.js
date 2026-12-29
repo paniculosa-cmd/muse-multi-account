@@ -31,6 +31,7 @@ let groupAwaitingJob = false;
 let groupBusy = false;
 let groupPendingMessages = new Map();
 let roomProvisionStatus = new Map();
+let showArchivedRooms = false;
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -251,14 +252,42 @@ function renderGroupTabs() {
   const host = $('groupChatTabs');
   if (!host) return;
   const rooms = Array.isArray(state.groupChats) ? state.groupChats : [];
-  host.innerHTML = rooms.map(room =>
-    '<button type="button" class="group-room-tab ' + (room.id === activeGroupChatId ? 'active' : '') +
-    '" data-group-room="' + esc(room.id) + '" title="' + esc(room.title) + '">' +
-    '<span class="group-room-dot"></span><span>' + esc(room.title) + '</span></button>'
-  ).join('');
+  const visibleRooms = rooms.filter(room => !!room.archived === showArchivedRooms);
+  host.innerHTML = visibleRooms.map(room =>
+    '<div class="group-room-item ' + (room.archived ? 'archived' : '') + '">' +
+      '<button type="button" class="group-room-tab ' + (room.id === activeGroupChatId ? 'active' : '') +
+      '" data-group-room="' + esc(room.id) + '" title="' + esc(room.title) + '">' +
+        '<span class="group-room-dot"></span><span>' + esc(room.title) + '</span>' +
+        (room.archived ? '<small>Arsip</small>' : '') +
+      '</button>' +
+      (room.archived
+        ? '<button type="button" class="group-room-action restore" data-room-action="restore" data-room-id="' + esc(room.id) + '" title="Pulihkan ruang">↥</button>'
+        : '<button type="button" class="group-room-action archive" data-room-action="archive" data-room-id="' + esc(room.id) + '" title="Arsipkan ruang">▣</button>') +
+      '<button type="button" class="group-room-action delete" data-room-action="delete" data-room-id="' + esc(room.id) + '" title="Hapus ruang">×</button>' +
+    '</div>'
+  ).join('') || '<span class="group-rooms-empty">' +
+    (showArchivedRooms ? 'Belum ada ruang yang diarsipkan.' : 'Belum ada ruang aktif.') + '</span>';
   host.querySelectorAll('[data-group-room]').forEach(button => {
     button.onclick = () => switchGroupRoom(button.dataset.groupRoom);
   });
+  host.querySelectorAll('[data-room-action]').forEach(button => {
+    button.onclick = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      const id = button.dataset.roomId;
+      if (button.dataset.roomAction === 'archive') archiveGroupRoom(id);
+      else if (button.dataset.roomAction === 'restore') restoreGroupRoom(id);
+      else if (button.dataset.roomAction === 'delete') deleteGroupRoom(id);
+    };
+  });
+  const archivedCount = rooms.filter(room => room.archived).length;
+  const archivedToggle = $('toggleArchivedRooms');
+  if (archivedToggle) {
+    archivedToggle.textContent = showArchivedRooms
+      ? '← Ruang aktif'
+      : 'Arsip (' + archivedCount + ')';
+    archivedToggle.classList.toggle('active', showArchivedRooms);
+  }
   const newButton = $('newGroupChat');
   const anyProvisionRunning = [...roomProvisionStatus.values()].some(item => item.running);
   if (newButton) newButton.disabled = groupBusy || anyProvisionRunning;
@@ -517,6 +546,71 @@ async function createNewGroupRoom() {
   } catch (error) {
     alert('Tidak dapat membuat Chat baru: ' + error.message);
     if (button) button.disabled = false;
+  }
+}
+async function archiveGroupRoom(roomId) {
+  if (groupBusy) return alert('Tunggu pekerjaan Chat grup selesai.');
+  const room = state.groupChats?.find(item => item.id === roomId);
+  if (!room || room.archived) return;
+  const accepted = confirm(
+    'Arsipkan ruang "' + room.title + '"? Ruang akan disembunyikan dari daftar utama. Riwayat AZWA dan chat asli Muse tetap tersimpan.'
+  );
+  if (!accepted) return;
+  try {
+    const nextState = await window.azwa.archiveGroupChat(roomId, true);
+    const previousActive = activeGroupChatId;
+    state = nextState;
+    if (previousActive === roomId) {
+      activeGroupChatId = state.activeGroupChatId;
+      loadGroupRoomMessages(activeGroupChatId);
+      showArchivedRooms = false;
+    }
+    addLog('Mengarsipkan ruang Chat grup: ' + room.title + '.');
+    renderGroupChat();
+    $('crumb').textContent = pageLabel('ai-team');
+  } catch (error) {
+    alert('Gagal mengarsipkan ruang: ' + error.message);
+  }
+}
+async function restoreGroupRoom(roomId) {
+  if (groupBusy) return alert('Tunggu pekerjaan Chat grup selesai.');
+  const room = state.groupChats?.find(item => item.id === roomId);
+  if (!room || !room.archived) return;
+  try {
+    state = await window.azwa.archiveGroupChat(roomId, false);
+    showArchivedRooms = false;
+    addLog('Memulihkan ruang Chat grup: ' + room.title + '.');
+    renderGroupChat();
+  } catch (error) {
+    alert('Gagal memulihkan ruang: ' + error.message);
+  }
+}
+async function deleteGroupRoom(roomId) {
+  if (groupBusy) return alert('Tunggu pekerjaan Chat grup selesai.');
+  const room = state.groupChats?.find(item => item.id === roomId);
+  if (!room) return;
+  const accepted = confirm(
+    'Hapus ruang AZWA "' + room.title + '" secara permanen?\n\nYang dihapus hanya tab ruang dan salinan chat grup di AZWA. Chat asli di akun Muse tidak dihapus.'
+  );
+  if (!accepted) return;
+  const wasActive = activeGroupChatId === roomId;
+  try {
+    const result = await window.azwa.deleteGroupChat(roomId);
+    state = result.settings;
+    localStorage.removeItem(groupMessagesKey(roomId));
+    groupMembersByRoom.delete(roomId);
+    roomProvisionStatus.delete(roomId);
+    groupPendingMessages.delete(roomId);
+    if (wasActive) {
+      activeGroupChatId = state.activeGroupChatId;
+      loadGroupRoomMessages(activeGroupChatId);
+      showArchivedRooms = !!state.groupChats.find(item => item.id === activeGroupChatId)?.archived;
+    }
+    addLog('Menghapus ruang AZWA: ' + room.title + '. Chat Muse tidak dihapus.');
+    renderGroupChat();
+    $('crumb').textContent = pageLabel('ai-team');
+  } catch (error) {
+    alert('Gagal menghapus ruang: ' + error.message);
   }
 }
 function handleGroupRoomEvent(event) {
