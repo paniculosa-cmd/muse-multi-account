@@ -98,7 +98,7 @@ public abstract class BrowserActivity extends Activity {
         back.setOnClickListener(v -> { if (web.canGoBack()) web.goBack(); });
         forward.setOnClickListener(v -> { if (web.canGoForward()) web.goForward(); });
         home.setOnClickListener(v -> web.loadUrl("https://muse.ai/"));
-        web.loadUrl("https://www.google.com/");
+        web.loadUrl("https://muse.ai/");
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
