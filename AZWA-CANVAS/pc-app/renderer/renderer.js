@@ -2,19 +2,16 @@
 const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
 const TEAM_ROLE_DEFAULTS = ['Bos', 'Wakil Bos', 'Manager', 'SPV', 'Team Leader', 'Copywriter', 'Desainer Grafis', 'Video Editor 1', 'Video Editor 2', 'Video Editor 3'];
-const TEAM_ROLE_INFO = {
-  'Bos': { rank: 80, work: 'Quality control final. Periksa hasil Wakil Bos, temukan kekurangan, dan tetapkan revisi akhir.' },
-  'Wakil Bos': { rank: 70, work: 'Quality control. Audit hasil kerja, cek kelengkapan dan akurasi, lalu berikan daftar revisi.' },
-  'Manager': { rank: 50, work: 'Rapikan hasil kerja, satukan masukan anggota, dan siapkan ringkasan yang mudah dieksekusi.' },
-  'SPV': { rank: 60, work: 'Awasi pelaksanaan, cek kesesuaian brief, dan siapkan hasil final untuk diserahkan.' },
-  'Team Leader': { rank: 10, work: 'Ubah brief menjadi arahan, pembagian langkah, standar kualitas, dan panduan untuk anggota berikutnya.' },
-  'Copywriter': { rank: 20, work: 'Riset materi, periksa fakta dan sumber, susun struktur, lalu tulis naskah/copy yang siap ditinjau.' },
-  'Desainer Grafis': { rank: 30, work: 'Tinjau brief dan naskah, lalu buat visual/gambar melalui fitur Muse jika tersedia. Jika tidak, siapkan konsep visual, layout, hierarki informasi, dan prompt desain yang siap digunakan.' },
-  'Video Editor 1': { rank: 40, work: 'Buat/generate video variasi pertama melalui fitur video Muse jika tersedia. Gunakan naskah dan arahan visual dari anggota sebelumnya. Jika fitur tidak tersedia, siapkan prompt video, storyboard, scene, durasi, dan kebutuhan aset; jangan mengaku video telah dibuat.' },
-  'Video Editor 2': { rank: 41, work: 'Buat/generate alternatif video kedua melalui fitur video Muse jika tersedia. Berikan gaya atau susunan scene berbeda dari video pertama. Jika fitur tidak tersedia, siapkan prompt dan storyboard alternatif; jangan mengaku video telah dibuat.' },
-  'Video Editor 3': { rank: 42, work: 'Buat/generate variasi video ketiga atau lakukan QC final pada hasil video sebelumnya melalui fitur Muse jika tersedia. Jika fitur tidak tersedia, siapkan arahan revisi final; jangan mengaku video telah dibuat.' }
+const defaultState = {
+  owner: 'Admin',
+  theme: 'dark',
+  autoTokenRefresh: true,
+  groupName: 'Chat grup',
+  accounts: [
+    { id: 'account-01', name: 'Panic', nameMode: 'manual', teamRole: 'Bos' },
+    { id: 'account-02', name: 'Kero', nameMode: 'manual', teamRole: 'Wakil Bos' }
+  ]
 };
-const defaultState = { owner: 'Admin', theme: 'dark', autoTokenRefresh: true, accounts: [{ id: 'account-01', name: 'Panic', teamRole: 'Bos' }, { id: 'account-02', name: 'Kero', teamRole: 'Wakil Bos' }] };
 let state = clone(defaultState);
 let page = 'dashboard';
 let accountId = null;
@@ -23,11 +20,12 @@ let sessionStats = { activeId: null, accounts: [] };
 let logs = [];
 let fullWorkspace = false;
 let tokenRefreshInProgress = false;
-let teamPlan = null;
-let teamPreview = null;
-let teamJobId = null;
-let teamTimeline = [];
-let teamSelected = new Set();
+let groupMessages = [];
+let groupMembersState = new Map();
+let groupJobId = null;
+let groupAwaitingJob = false;
+let groupBusy = false;
+let groupPendingMessages = new Map();
 
 const esc = value => String(value).replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -178,7 +176,8 @@ function renderRows() {
       '</b><div class="account-row-main"><input data-name="' + esc(item.id) +
       '" maxlength="48" value="' + esc(item.name) + '"><select data-role="' + esc(item.id) + '" aria-label="Jabatan ' + esc(item.name) + '">' +
       roleOptions.map(role => '<option value="' + esc(role) + '"' + (role === selectedRole ? ' selected' : '') + '>' + esc(role) + '</option>').join('') +
-      '</select><small>' + (statsFor(item.id).opened ? 'Workspace dibuka · ' + durationText(statsFor(item.id).openedAt) : 'Belum dibuka') +
+      '</select><small>' + (item.nameMode === 'auto' ? 'Nama mengikuti email Muse jika terlihat · ' : 'Nama manual · ') +
+      (statsFor(item.id).opened ? 'Workspace dibuka · ' + durationText(statsFor(item.id).openedAt) : 'Belum dibuka') +
       '</small></div><button class="ghost open-row" data-open="' + esc(item.id) + '">Buka</button></div>';
   }).join('');
   document.querySelectorAll('[data-open]').forEach(button => {
@@ -202,7 +201,7 @@ function renderAll() {
   renderRows();
   renderUsage();
   renderLogs();
-  renderTeamRoleOverview();
+  renderGroupChat();
   if (page === 'monitor') renderMonitor();
 }
 function measureView() {
@@ -217,220 +216,184 @@ function setFullWorkspace(enabled) {
   $('fullToggle').title = fullWorkspace ? 'Kembali ke tampilan normal' : 'Perbesar ruang Muse';
   requestAnimationFrame(() => requestAnimationFrame(measureView));
 }
-function normalizeText(value) {
-  return String(value || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function emailDisplayName(email) {
+  const local = String(email || '').split('@')[0] || '';
+  const cleaned = local.replace(/[._+-]+/g, ' ').replace(/\d+$/g, '').trim();
+  if (!cleaned) return '';
+  return cleaned.split(/\s+/).map(part => part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : '').join(' ');
 }
-function roleRank(role) {
-  return TEAM_ROLE_INFO[role]?.rank ?? 55;
+function groupDisplayName(account, email = '') {
+  if (account.nameMode !== 'auto' && account.name) return account.name;
+  return emailDisplayName(email) || account.name || 'Akun Muse';
 }
-function roleTask(role) {
-  return TEAM_ROLE_INFO[role]?.work || 'Kerjakan bagian yang ditugaskan, laporkan hasil, asumsi, dan hal yang masih perlu keputusan bos.';
+function renderGroupTitle() {
+  const title = $('groupChatTitle');
+  if (title) title.textContent = state.groupName || 'Chat grup';
 }
-function explicitAccountOrdinals(text) {
-  const mentions = [];
-  const pattern = /\bakun\s*(?:ke\s*[- ]?\s*)?(10|[1-9])\b/gi;
-  let match;
-  while ((match = pattern.exec(text)) !== null) {
-    mentions.push({ ordinal: Number(match[1]), start: match.index, end: match.index + match[0].length });
-    let cursor = pattern.lastIndex;
-    for (;;) {
-      const tail = text.slice(cursor);
-      const next = /^\s*(?:,|dan|&)\s*(?:akun\s*(?:ke\s*[- ]?\s*)?)?(10|[1-9])\b/i.exec(tail);
-      if (!next) break;
-      const start = cursor + next.index;
-      mentions.push({ ordinal: Number(next[1]), start, end: start + next[0].length });
-      cursor = start + next[0].length;
-    }
-  }
-  return mentions.sort((a, b) => a.start - b.start);
-}
-function findTeamMentions(brief) {
-  const text = normalizeText(brief);
-  const explicit = explicitAccountOrdinals(text);
-  const mentions = [];
-  state.accounts.forEach((account, index) => {
-    const ordinal = index + 1;
-    const role = account.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim';
-    const positions = explicit.filter(item => item.ordinal === ordinal).map(item => ({ start: item.start, end: item.end }));
-    const roleName = normalizeText(role);
-    const explicitBossRole = /\b(?:sebagai|role|jabatan)\s+bos\b/i.test(text);
-    if (roleName.length >= 3 && (roleName !== 'bos' || explicitBossRole)) {
-      const escaped = roleName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-      const pattern = new RegExp('\\b' + escaped + '\\b', 'gi');
-      let match;
-      while ((match = pattern.exec(text)) !== null) positions.push({ start: match.index, end: match.index + match[0].length });
-    }
-    const accountName = normalizeText(account.name);
-    if (accountName.length >= 3) {
-      const escaped = accountName.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
-      const pattern = new RegExp('\\b' + escaped + '\\b', 'gi');
-      let match;
-      while ((match = pattern.exec(text)) !== null) positions.push({ start: match.index, end: match.index + match[0].length });
-    }
-    if (positions.length) {
-      positions.sort((a, b) => a.start - b.start);
-      const first = positions[0];
-      mentions.push({
-        accountId: account.id, accountName: account.name, teamRole: role,
-        ordinal, start: first.start, end: first.end
-      });
-    }
-  });
-  mentions.sort((a, b) => a.start - b.start);
-  return mentions;
-}
-function buildTeamPlanData(brief) {
-  const mentions = findTeamMentions(brief);
-  const normalizedBrief = normalizeText(brief);
-  const requestedOrdinals = explicitAccountOrdinals(normalizedBrief).map(item => item.ordinal);
-  const requestedRoles = TEAM_ROLE_DEFAULTS
-    .map((role, index) => ({ role, index }))
-    .filter(item => item.role === 'Bos'
-      ? /\\b(?:sebagai|role|jabatan)\\s+bos\\b/i.test(normalizedBrief)
-      : normalizedBrief.includes(normalizeText(item.role)))
-    .map(item => item.index + 1);
-  const missingOrdinals = [...new Set([...requestedOrdinals, ...requestedRoles])]
-    .filter(ordinal => ordinal > state.accounts.length && ordinal <= 10)
-    .sort((a, b) => a - b);
-  if (missingOrdinals.length) {
-    return {
-      agents: [],
-      message: 'Akun ' + missingOrdinals.join(', ') + ' belum ditambahkan. Buka Accounts → Tambah akun. Jabatan default akan mengikuti urutan: ' +
-        missingOrdinals.map(ordinal => String(ordinal).padStart(2, '0') + ' ' + TEAM_ROLE_DEFAULTS[ordinal - 1]).join(', ') + '.'
-    };
-  }
-  if (!mentions.length) {
-    return { agents: [], message: 'Belum ada akun atau jabatan yang disebut. Sebut nomor akun, misalnya “akun ke-6”, atau jabatan seperti “Copywriter”.' };
-  }
-  const agents = mentions.map((mention, index) => {
-    const nextStart = mentions[index + 1]?.start ?? brief.length;
-    let task = brief.slice(mention.end, nextStart).replace(/^[\s,;:—-]+|[\s,;:—-]+$/g, '').trim();
-    if (!task || task.length < 3) task = roleTask(mention.teamRole);
-    return {
-      accountId: mention.accountId, accountName: mention.accountName, teamRole: mention.teamRole,
-      ordinal: mention.ordinal, task, selected: true, rank: roleRank(mention.teamRole)
-    };
-  }).sort((a, b) => a.rank - b.rank || a.ordinal - b.ordinal);
-  return { agents, message: '' };
-}
-function renderTeamRoleOverview() {
-  const host = $('teamRoleOverview');
+function renderGroupMembers() {
+  const host = $('groupMembers');
   if (!host) return;
-  host.innerHTML = state.accounts.map((account, index) =>
-    '<div class="team-role-tile"><span class="team-role-number">' + String(index + 1).padStart(2, '0') +
-    '</span><div><b>' + esc(account.name) + '</b><small>' +
-    esc(account.teamRole || TEAM_ROLE_DEFAULTS[index] || 'Anggota Tim') + '</small></div></div>'
-  ).join('') || '<p class="muted-small">Tambahkan akun dan tetapkan jabatannya di Accounts.</p>';
-}
-function renderTeamPlan() {
-  if (!$('teamPlan') || !teamPlan) return;
-  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
-  $('teamSelectedCount').textContent = selected.length + ' anggota dipilih';
-  $('teamParticipants').innerHTML = teamPlan.agents.map(agent =>
-    '<label class="team-participant ' + (teamSelected.has(agent.accountId) ? 'selected' : '') + '">' +
-    '<input type="checkbox" data-team-select="' + esc(agent.accountId) + '"' +
-    (teamSelected.has(agent.accountId) ? ' checked' : '') + '>' +
-    '<span class="team-role-number">' + String(agent.ordinal).padStart(2, '0') + '</span>' +
-    '<span><b>' + esc(agent.accountName) + '</b><small>' + esc(agent.teamRole) + '</small></span></label>'
-  ).join('');
-  $('teamTaskList').innerHTML = selected.map((agent, index) =>
-    '<article class="team-task-card"><div class="team-task-order">' + String(index + 1).padStart(2, '0') +
-    '</div><div class="team-task-main"><div class="team-task-title"><b>' + esc(agent.teamRole) +
-    '</b><span>' + esc(agent.accountName) + '</span></div><p>' + esc(agent.task) +
-    '</p><small>Instruksi peran: ' + esc(roleTask(agent.teamRole)) + '</small></div></article>'
-  ).join('') || '<div class="empty-state"><h2>Tidak ada anggota dipilih</h2><p>Pilih setidaknya satu anggota tim.</p></div>';
-  const ready = teamPreview?.ready === true && selected.length > 0;
-  $('teamStart').disabled = !ready;
-  $('teamPlanStatus').textContent = ready
-    ? 'Semua tujuan akun berhasil diverifikasi. Periksa rencana lalu setujui pengiriman.'
-    : teamPreview
-      ? 'Ada akun yang belum siap. Perbaiki tujuan atau sesi sebelum mengirim.'
-      : 'Periksa akun dan tujuan sebelum pengiriman.';
-  if (teamPreview) {
-    $('teamDestinations').innerHTML = teamPreview.agents.map(item =>
-      '<div class="team-destination ' + (item.ok ? 'ready' : 'blocked') + '"><b>' +
-      esc(item.teamRole || 'Anggota Tim') + ' · ' + esc(item.accountName || item.accountId) +
-      '</b><small>' + (item.ok ? 'Tujuan: ' + esc(item.destination || 'Percakapan aktif') :
-      'Belum siap: ' + esc(item.reason || 'Periksa akun')) + '</small></div>'
-    ).join('');
-  }
-  document.querySelectorAll('[data-team-select]').forEach(input => {
-    input.onchange = () => {
-      if (input.checked) teamSelected.add(input.dataset.teamSelect);
-      else teamSelected.delete(input.dataset.teamSelect);
-      teamPreview = null;
-      $('teamDestinations').innerHTML = '<p class="muted-small">Daftar berubah. Periksa tujuan lagi sebelum memulai.</p>';
-      renderTeamPlan();
-    };
+  const members = state.accounts.map((account, index) => {
+    const live = groupMembersState.get(account.id);
+    const name = live?.displayName || groupDisplayName(account, live?.email || '');
+    const status = live?.status || 'idle';
+    const statusText = {
+      idle: 'akun',
+      checking: 'memeriksa',
+      ready: 'siap',
+      sending: 'mengirim',
+      thinking: 'menjawab',
+      done: 'menjawab',
+      skipped: 'tidak login / tidak siap',
+      failed: 'gagal'
+    }[status] || status;
+    return '<span class="group-member-chip ' + esc(status) + '" title="' + esc(live?.reason || statusText) +
+      '"><i class="group-member-dot"></i>' + esc(name) + '</span>';
   });
+  host.innerHTML = members.join('');
+  const active = [...groupMembersState.values()].filter(item => ['ready','sending','thinking','done'].includes(item.status)).length;
+  const label = $('groupStatus');
+  if (label && !groupBusy) label.textContent = active ? active + ' akun siap' : state.accounts.length + ' akun terdaftar';
 }
-function addTeamTimeline(kind, data = {}) {
-  const host = $('teamTimeline');
+function saveGroupMessages() {
+  try { localStorage.setItem('azwa-group-chat-messages', JSON.stringify(groupMessages.slice(-250))); } catch {}
+}
+function renderGroupMessages() {
+  const host = $('groupMessages');
   if (!host) return;
-  if (kind === 'agent-progress') {
-    $('teamRunStatus').textContent = data.teamRole + ' sedang menunggu jawaban Muse…';
+  if (!groupMessages.length) {
+    host.innerHTML = '<div class="group-empty"><div class="group-empty-icon">✦</div><h2>Mulai diskusi dengan tim</h2><p>Ketik pertanyaan di bawah. AZWA akan mengirimkannya ke semua akun Muse yang sudah login, lalu menampilkan jawaban masing-masing di sini.</p></div>';
     return;
   }
-  const labels = {
-    'job-started': 'Pekerjaan dimulai',
-    'agent-working': 'Sedang mengerjakan tugas',
-    'agent-sent': 'Instruksi berhasil dikirim ke Muse',
-    'agent-progress': 'Muse sedang memproses',
-    'agent-completed': 'Hasil diterima',
-    'job-completed': 'Seluruh anggota terpilih selesai',
-    'job-failed': 'Pekerjaan berhenti',
-    'job-stopped': 'Pekerjaan dihentikan',
-    'stop-requested': 'Permintaan berhenti diterima'
-  };
-  if (kind === 'job-started') {
-    teamTimeline = [];
-    $('teamRunStatus').textContent = data.total + ' anggota terpilih sedang bekerja berurutan.';
-  }
-  if (kind === 'agent-working') $('teamRunStatus').textContent = (data.index + 1) + ' / ' + data.total + ' · ' + data.teamRole + ' sedang bekerja.';
-  if (kind === 'agent-completed') $('teamRunStatus').textContent = data.teamRole + ' selesai. Hasil diteruskan ke anggota berikutnya bila ada.';
-  if (kind === 'job-completed') {
-    $('teamRunStatus').textContent = 'Selesai. ' + data.completed + ' anggota berhasil mengirim dan mengembalikan hasil.';
-    $('teamStop').disabled = true;
-  }
-  if (kind === 'job-failed') {
-    $('teamRunStatus').textContent = 'Berhenti: ' + data.message;
-    $('teamStop').disabled = true;
-  }
-  if (kind === 'job-stopped') {
-    $('teamRunStatus').textContent = 'Dihentikan. ' + data.completed + ' anggota telah menyelesaikan tugas.';
-    $('teamStop').disabled = true;
-  }
-  const card = document.createElement('article');
-  card.className = 'team-message ' + (kind === 'agent-completed' ? 'completed' : kind === 'job-failed' ? 'failed' : '');
-  const title = data.teamRole
-    ? data.teamRole + (data.accountName ? ' · ' + data.accountName : '')
-    : (labels[kind] || kind);
-  const body = data.response || data.task || data.message || labels[kind] || '';
-  card.innerHTML = '<div class="team-message-meta"><b>' + esc(title) + '</b><small>' +
-    new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) +
-    ' · ' + esc(labels[kind] || kind) + '</small></div><div class="team-message-body">' +
-    esc(body) + '</div>';
-  host.append(card);
+  host.innerHTML = groupMessages.slice(-250).map(message => {
+    const kind = message.kind || 'agent';
+    const cls = 'group-message ' + esc(kind) + (message.status === 'pending' ? ' pending' : '') +
+      (message.status === 'failed' ? ' failed' : '');
+    const who = kind === 'user' ? 'Kamu' : kind === 'system' ? 'AZWA CANVAS' : (message.displayName || 'Akun Muse');
+    const time = new Date(message.time || Date.now()).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    const status = message.status === 'pending' ? ' · sedang menjawab' : message.status === 'failed' ? ' · gagal' : '';
+    return '<article class="' + cls + '">' +
+      '<div class="group-message-head"><b>' + esc(who) + '</b><time>' + esc(time) + esc(status) + '</time></div>' +
+      '<div class="group-message-bubble">' + esc(message.text || '') + '</div></article>';
+  }).join('');
+  host.scrollTop = host.scrollHeight;
 }
-function buildTeamPlan() {
-  const brief = $('teamBrief').value.trim();
-  if (!brief) return alert('Tulis dulu perintah untuk tim.');
-  const plan = buildTeamPlanData(brief);
-  if (!plan.agents.length) return alert(plan.message);
-  teamPlan = { brief, agents: plan.agents };
-  teamSelected = new Set(plan.agents.map(agent => agent.accountId));
-  teamPreview = null;
-  teamJobId = null;
-  teamTimeline = [];
-  $('teamRun').classList.add('hidden');
-  $('teamPlan').classList.remove('hidden');
-  $('teamDestinations').innerHTML = '<p class="muted-small">Klik “Periksa akun & tujuan” untuk memastikan setiap akun siap dan percakapan benar.</p>';
-  renderTeamPlan();
+function addGroupMessage(message) {
+  const entry = {
+    id: message.id || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+    time: Date.now(),
+    ...message
+  };
+  groupMessages.push(entry);
+  groupMessages = groupMessages.slice(-250);
+  saveGroupMessages();
+  renderGroupMessages();
+  return entry.id;
+}
+function updateGroupMessage(id, patch) {
+  const index = groupMessages.findIndex(item => item.id === id);
+  if (index < 0) return;
+  groupMessages[index] = { ...groupMessages[index], ...patch };
+  saveGroupMessages();
+  renderGroupMessages();
+}
+function renderGroupChat() {
+  renderGroupTitle();
+  renderGroupMembers();
+  renderGroupMessages();
+}
+function setGroupBusy(value) {
+  groupBusy = !!value;
+  if ($('groupSend')) $('groupSend').disabled = groupBusy;
+  if ($('groupInput')) $('groupInput').disabled = groupBusy;
+  if ($('groupStatus') && groupBusy) $('groupStatus').textContent = 'Mengirim ke akun yang login…';
+}
+async function sendGroupPrompt() {
+  if (groupBusy) {
+    $('groupStatus').textContent = 'Tunggu jawaban sebelumnya selesai.';
+    return;
+  }
+  const input = $('groupInput');
+  const prompt = input.value.trim();
+  if (!prompt) return;
+  input.value = '';
+  addGroupMessage({ kind: 'user', text: prompt });
+  groupMembersState = new Map(state.accounts.map(account => [
+    account.id,
+    { displayName: groupDisplayName(account), status: 'checking' }
+  ]));
+  renderGroupMembers();
+  groupAwaitingJob = true;
+  groupJobId = null;
+  setGroupBusy(true);
+  $('groupStatus').textContent = 'Memeriksa akun Muse…';
+  try {
+    const result = await window.azwa.sendGroupMessage(prompt);
+    groupJobId = result.jobId;
+  } catch (error) {
+    groupAwaitingJob = false;
+    setGroupBusy(false);
+    addGroupMessage({ kind: 'system', status: 'failed', text: 'Pertanyaan belum terkirim: ' + error.message });
+    $('groupStatus').textContent = 'Gagal mengirim';
+  }
+}
+function handleGroupChatEvent(event) {
+  if (!groupJobId && groupAwaitingJob) groupJobId = event.jobId;
+  if (event.jobId !== groupJobId) return;
+  if (event.kind === 'job-started') {
+    addGroupMessage({ kind: 'system', text: 'AZWA sedang memeriksa ' + event.total + ' sesi akun Muse.' });
+  } else if (event.kind === 'account-status') {
+    groupMembersState.set(event.accountId, {
+      displayName: event.displayName,
+      email: event.email || '',
+      status: event.status,
+      reason: event.reason || ''
+    });
+    renderGroupMembers();
+    if (event.status === 'ready') {
+      const id = addGroupMessage({
+        kind: 'agent',
+        displayName: event.displayName,
+        accountId: event.accountId,
+        status: 'pending',
+        text: 'Menyiapkan jawaban…'
+      });
+      groupPendingMessages.set(event.accountId, id);
+    } else if (event.status === 'failed') {
+      const pendingId = groupPendingMessages.get(event.accountId);
+      if (pendingId) updateGroupMessage(pendingId, {
+        status: 'failed',
+        text: 'Tidak dapat menjawab: ' + (event.reason || 'Terjadi kesalahan.')
+      });
+      else addGroupMessage({ kind: 'system', text: (event.displayName || 'Akun') + ' tidak dapat ikut: ' + (event.reason || 'terjadi kesalahan.') });
+    } else if (event.status === 'skipped') {
+      addGroupMessage({ kind: 'system', text: (event.displayName || 'Akun') + ' tidak ikut: ' + (event.reason || 'akun belum siap.') });
+    }
+  } else if (event.kind === 'reply') {
+    const pendingId = groupPendingMessages.get(event.accountId);
+    const text = event.response || '(Muse mengembalikan jawaban kosong.)';
+    if (pendingId) updateGroupMessage(pendingId, { status: 'done', displayName: event.displayName, text });
+    else addGroupMessage({ kind: 'agent', displayName: event.displayName, text });
+  } else if (event.kind === 'job-completed') {
+    const done = [...groupMembersState.values()].filter(item => item.status === 'done').length;
+    const skipped = [...groupMembersState.values()].filter(item => item.status === 'skipped' || item.status === 'failed').length;
+    addGroupMessage({ kind: 'system', text: 'Diskusi selesai. ' + done + ' akun menjawab, ' + skipped + ' akun tidak ikut atau gagal.' });
+    groupAwaitingJob = false;
+    setGroupBusy(false);
+    $('groupStatus').textContent = done + ' jawaban diterima';
+    groupPendingMessages.clear();
+  } else if (event.kind === 'job-failed') {
+    addGroupMessage({ kind: 'system', status: 'failed', text: 'Diskusi gagal: ' + event.message });
+    groupAwaitingJob = false;
+    setGroupBusy(false);
+    $('groupStatus').textContent = 'Diskusi gagal';
+    groupPendingMessages.clear();
+  }
 }
 function pageLabel(next) {
   return next === 'account' ? (currentAccount()?.name || 'Workspace') :
     ({ dashboard: 'Dashboard', accounts: 'Accounts', monitor: 'Monitor',
-       'ai-team': 'Ruang Komando', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
+       'ai-team': state.groupName || 'Chat grup', activity: 'Activity Log', media: 'Media Downloader', skills: 'Skills',
        settings: 'Settings' }[next] || next);
 }
 function setPage(next) {
@@ -446,7 +409,7 @@ function setPage(next) {
     window.azwa.hideMuse();
   }
   if (next === 'account') requestAnimationFrame(measureView);
-  if (next === 'ai-team') renderTeamRoleOverview();
+  if (next === 'ai-team') renderGroupChat();
   if (next === 'monitor') renderMonitor();
   renderSidebar();
 }
