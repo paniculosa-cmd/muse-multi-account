@@ -454,7 +454,8 @@ async function createMuseChatForAccount(account, groupChatId) {
   view.setBounds(bounds);
   view.setVisible(true);
   view.webContents.focus();
-  activeId = account.id;
+  activeId = null;
+  activeGroupViewKey = groupViewKey(groupChatId, account.id);
   try {
     await assertMuseLoggedIn(view);
     let prepared = null;
@@ -650,6 +651,13 @@ async function provisionGroupChatThreads(groupChatId) {
       });
     }
   }
+  settings = readSettings();
+  room = groupRoomById(groupChatId, settings);
+  if (room) {
+    room.fresh = !settings.accounts.every(account => validMuseUrl(room.threads[account.id] || ''));
+    room.threadMode = 'isolated';
+    saveSettings(settings);
+  }
   roomEvent(groupChatId, { kind: 'provision-completed', threads: groupRoomById(groupChatId)?.threads || {} });
 }
 async function activateGroupChat(groupChatId) {
@@ -803,7 +811,10 @@ async function runGroupChatJob(job) {
   try {
     const initialRoom = groupRoomById(job.groupChatId);
     if (!initialRoom) throw new Error('Ruang Chat grup tidak ditemukan.');
-    if (initialRoom.fresh) {
+    const initialSettings = readSettings();
+    const needsProvision = initialRoom.fresh || initialRoom.threadMode !== 'isolated' ||
+      initialSettings.accounts.some(account => !validMuseUrl(initialRoom.threads[account.id] || ''));
+    if (needsProvision) {
       let provisioning = roomProvisionJobs.get(job.groupChatId);
       if (!provisioning) {
         provisioning = provisionGroupChatThreads(job.groupChatId).finally(() => roomProvisionJobs.delete(job.groupChatId));
