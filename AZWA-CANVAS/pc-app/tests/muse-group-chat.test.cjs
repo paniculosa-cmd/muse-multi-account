@@ -371,7 +371,7 @@ test('main process shares one roomProvisionJobs queue across account and group I
 });
 
 test('group-room archive, restore and delete actions are persisted without deleting Muse history', () => {
-  assert.match(mainProcessSource, /archived:\\s*item\\.archived === true/);
+  assert.ok(mainProcessSource.includes('archived: item.archived === true'));
   assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:archive'"));
   assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:delete'"));
   assert.ok(mainProcessSource.includes('Deliberately do not delete or alter the Muse thread URLs/history'));
