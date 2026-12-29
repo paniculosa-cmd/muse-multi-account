@@ -197,7 +197,12 @@
           if (value) counts.set(value, (counts.get(value) || 0) + 1);
         }
         return counts;
-      })()
+      })(),
+      assistantSnapshot: items.filter(row => messageRole(row) === "assistant").map(row => ({
+        node: row,
+        key: messageKey(row),
+        text: assistantMessageText(row)
+      }))
     };
   }
   function unchanged(a, editor) {
@@ -318,14 +323,34 @@
     const body = top.map(item => norm(item.innerText || item.textContent)).filter(Boolean).join("\n\n");
     return clean(body || messageBodyText(node));
   }
+  function newAssistantReplies(a) {
+    const baseline = Array.isArray(a?.assistantSnapshot) ? a.assistantSnapshot : [];
+    const rows = messageRows().filter(row => messageRole(row) === "assistant");
+    const changed = [];
+    for (const row of rows) {
+      const key = messageKey(row);
+      const previous = baseline.find(item =>
+        (key && item.key && item.key === key) || item.node === row
+      );
+      const text = assistantMessageText(row);
+      if (!text) continue;
+      if (!previous || previous.text !== text) changed.push(row);
+    }
+    return changed;
+  }
   function newMessage(a, text, files = null) {
     const ctxEditor = a.editor?.isConnected ? a.editor : composer();
     if (!sameContext(a, ctxEditor)) return false;
     const latest = matchingUserMessage(a, text);
-    if (!latest) return false;
-    const hasFiles = !!(files && files.length);
-    if (hasFiles && !hasMessageAttachment(latest, files)) return false;
-    return true;
+    if (latest) {
+      const hasFiles = !!(files && files.length);
+      if (hasFiles && !hasMessageAttachment(latest, files)) return false;
+      return true;
+    }
+    // Some Muse builds render the visible user bubble before/without the message
+    // role marker AZWA expects. A changed assistant bubble after this prompt's
+    // baseline proves the turn was accepted in this same account/thread.
+    return newAssistantReplies(a).length > 0;
   }
   function inspect(req) {
     pruneJob(true);
@@ -1240,26 +1265,20 @@
     if (req.op === "teamResult") {
       if (!job || !job.clicked || req.id !== job.id) return { state: "waiting", response: "" };
       job.touched = Date.now();
-      if (!job.confirmed || !newMessage(job, job.text, job.files)) {
-        return { state: "interrupted", response: "" };
-      }
+      const ctxEditor = job.editor?.isConnected ? job.editor : composer();
+      if (!sameContext(job, ctxEditor)) return { state: "interrupted", response: "" };
+      if (!job.confirmed) return { state: "waiting", response: "" };
       const user = matchingUserMessage(job, job.text);
       const rows = messageRows();
       const roles = rows.map(row => messageRole(row));
       const userRows = rows.filter((row,index) => roles[index] === "user");
       const assistantRows = rows.filter((row,index) => roles[index] === "assistant");
-      if (!user) return {
-        state: "waiting", response: "",
-        diagnostics: {
-          messageRows: rows.length,
-          baselineRows: job.messageItemCount,
-          userRows: userRows.length,
-          assistantRows: assistantRows.length,
-          lastRoles: roles.slice(-12),
-          lastRowChars: rows.slice(-6).map(row => messageBodyText(row).length)
-        }
-      };
-      const replies = matchingAssistantReplies(user, job.text);
+      // Prefer messages that follow the exact user prompt. If Muse's user-row role
+      // marker is absent/recycled, fall back to assistant bubbles whose identity or
+      // content changed after this job's pre-send snapshot.
+      const turnReplies = user ? matchingAssistantReplies(user, job.text) : [];
+      const fallbackReplies = newAssistantReplies(job);
+      const replies = turnReplies.length ? turnReplies : fallbackReplies;
       const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
       const latestReply = replies.at(-1) || null;
       const streamingSkeleton = !!(latestReply && all(latestReply, '[data-slot="skeleton"]').some(visible));
@@ -1283,7 +1302,9 @@
           baselineRows: job.messageItemCount,
           userRows: userRows.length,
           assistantRows: assistantRows.length,
-          matchedUserChars: messageBodyText(user).length,
+          matchedUserChars: user ? messageBodyText(user).length : 0,
+          userMarkerMatched: !!user,
+          fallbackReplyMode: !turnReplies.length && replies.length > 0,
           replyBubbles: replies.length,
           replyChars: replies.map(row => assistantMessageText(row).length),
           lastRoles: roles.slice(-12)
@@ -1327,8 +1348,10 @@
       if (!sameContext(job, ctxEditor)) return "uncertain";
       if (newMessage(job, job.text, job.files)) {
         job.confirmed = true;
+        job.userMarkerVerified = !!matchingUserMessage(job, job.text);
+        job.replyMarkerFallback = !job.userMarkerVerified;
         acceptIntent();
-        return "confirmed";
+        return job.userMarkerVerified ? "confirmed" : "confirmed-reply-fallback";
       }
       return "wait";
     }
