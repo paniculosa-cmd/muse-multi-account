@@ -1156,8 +1156,31 @@
     }).filter(Boolean);
     return candidates.sort((a,b)=>b.score-a.score);
   }
+  function mainChatReturnCandidates() {
+    return all(document, 'button,a,[role="button"]').filter(live).map(element => {
+      const label = title(element);
+      const pel = norm(element.getAttribute("data-pel-click") || element.dataset?.pelClick || "");
+      if (pel !== "chat_thread_back_click" && !/^back to main chat$/i.test(label)) return null;
+      const rect = element.getBoundingClientRect();
+      if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top) ||
+          rect.width <= 0 || rect.height <= 0) return null;
+      return { element, label: label.slice(0, 100), pel, x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }).filter(Boolean);
+  }
   function prepareNewChat() {
     if (job || reviewed) return { state: "busy" };
+    const candidates = newChatCandidates();
+    if (!candidates.length) {
+      const back = mainChatReturnCandidates();
+      if (back.length === 1) return {
+        state: "navigate-main",
+        x: Math.round(back[0].x),
+        y: Math.round(back[0].y),
+        label: back[0].label,
+        beforeUrl: location.href
+      };
+      if (back.length > 1) return { state: "ambiguous-navigation" };
+    }
     const editor = composer();
     if (!editor) return { state: ambiguous ? "ambiguous" : "not-ready" };
     if (!historyReady()) return { state: "history-loading" };
@@ -1166,7 +1189,6 @@
     if (last(museStopSelector) || buttons(document).some(button =>
       /^(stop|stop task|stop generating|hentikan)$/i.test(title(button))
     )) return { state: "busy" };
-    const candidates = newChatCandidates();
     if (!candidates.length) {
       const visibleControls = buttons(document).slice(0, 60).map(element => ({
         label: norm(element.getAttribute("aria-label") || element.title || element.innerText).slice(0, 80),
