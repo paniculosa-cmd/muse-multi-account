@@ -154,11 +154,32 @@
     return Date.now() - bridgeStartedAt >= 4000 &&
       Date.now() - historyStableSince >= 1200;
   }
+  function messageRole(node) {
+    if (!node) return "";
+    const direct = node.getAttribute("data-message-role") ||
+      node.getAttribute("data-message-author-role") ||
+      node.getAttribute("data-role") || "";
+    if (direct) return direct.toLowerCase();
+    const nested = all(node, "[data-message-role],[data-message-author-role],[data-role]").find(child =>
+      child !== node && (child.getAttribute("data-message-role") ||
+        child.getAttribute("data-message-author-role") || child.getAttribute("data-role"))
+    );
+    return String(nested?.getAttribute("data-message-role") ||
+      nested?.getAttribute("data-message-author-role") ||
+      nested?.getAttribute("data-role") || "").toLowerCase();
+  }
+  function messageRows() {
+    return all(document, museMessageItemSelector).filter(visible);
+  }
+  function messageRowFor(node) {
+    if (!node) return null;
+    if (node.matches?.(museMessageItemSelector)) return node;
+    return node.closest?.(museMessageItemSelector) || node;
+  }
   function anchor(editor) {
-    const allUsers = all(document, userSelector);
-    const users = allUsers.filter(visible);
-    const items = all(document, museMessageItemSelector);
-    const user = users.at(-1);
+    const items = messageRows();
+    const users = all(document, userSelector).filter(visible).map(messageRowFor);
+    const user = users.at(-1) || null;
     return {
       ...context(editor),
       editor,
@@ -168,7 +189,15 @@
       ids: new Set(items.map(messageKey).filter(Boolean)),
       nodes: new Set(items),
       messageItemCount: items.length,
-      count: users.length,
+      userCount: users.length,
+      userTextCounts: (() => {
+        const counts = new Map();
+        for (const row of users) {
+          const value = messageBodyText(row);
+          if (value) counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        return counts;
+      })()
     };
   }
   function unchanged(a, editor) {
@@ -229,59 +258,58 @@
   }
   function matchingUserMessage(a, text) {
     const target = norm(text);
-    const items = all(document, museMessageItemSelector);
-    const appended = items.slice(a.messageItemCount || 0);
-    const appendedUsers = appended.filter(node =>
-      userSelector.split(",").some(selector => {
-        try { return node.matches(selector); } catch { return false; }
-      })
+    const rows = messageRows();
+    const appended = rows.slice(a.messageItemCount || 0);
+    const exact = appended.filter(row =>
+      messageRole(row) === "user" &&
+      messageBodyText(row) === target &&
+      row.getAttribute("aria-busy") !== "true"
     );
-    const exactAppended = appendedUsers.filter(node =>
-      visible(node) &&
-      messageBodyText(node) === target &&
-      node.getAttribute("aria-busy") !== "true"
-    );
-    if (exactAppended.length) return exactAppended.at(-1);
+    if (exact.length) return exact.at(-1);
 
-    // Fallback for Muse builds that recycle the last message node instead of appending a row.
-    const users = all(document, userSelector).filter(node =>
-      visible(node) &&
-      messageBodyText(node) === target &&
-      node.getAttribute("aria-busy") !== "true"
+    // Some Muse builds remount or recycle the last user row after the send. Keep a
+    // structural fallback, but require a changed ID/node or a new occurrence of the text.
+    const users = all(document, userSelector).filter(visible).map(messageRowFor);
+    const match = users.filter(row =>
+      messageRole(row) === "user" &&
+      messageBodyText(row) === target &&
+      row.getAttribute("aria-busy") !== "true"
     );
-    const latest = users.at(-1) || null;
+    const latest = match.at(-1) || null;
     if (!latest) return null;
     const key = messageKey(latest);
-    const nodeIsNew = !a.nodes?.has(latest) || (!!key && !a.ids?.has(key));
-    const userCountIncreased = users.length > (a.messageTextCounts?.get(target) || 0) ||
-      all(document, userSelector).filter(visible).length > a.count;
-    return nodeIsNew || userCountIncreased ? latest : null;
+    const newIdentity = !a.nodes?.has(latest) || (!!key && !a.ids?.has(key));
+    const occurrenceCount = match.length;
+    const baselineOccurrences = a.userTextCounts?.get(target) || 0;
+    return newIdentity || occurrenceCount > baselineOccurrences ? latest : null;
   }
   function matchingAssistantReplies(user, prompt) {
     if (!user) return [];
-    const items = all(document, museMessageItemSelector);
-    const userIndex = items.indexOf(user);
+    const rows = messageRows();
+    const rowUser = messageRowFor(user);
+    const userIndex = rows.indexOf(rowUser);
     if (userIndex < 0) return [];
-    const result = [];
-    for (const node of items.slice(userIndex + 1)) {
-      const role = String(node.getAttribute("data-message-role") ||
-        node.getAttribute("data-message-author-role") ||
-        node.getAttribute("data-role") || "").toLowerCase();
+    const replies = [];
+    for (const row of rows.slice(userIndex + 1)) {
+      const role = messageRole(row);
       if (role === "user") break;
-      if (role === "assistant") result.push(node);
+      if (role === "assistant") replies.push(row);
     }
-    // Fallback when a build places role attributes on a descendant instead of the message row.
-    if (result.length) return result;
-    const laterUsers = all(document, userSelector).filter(node =>
-      visible(node) && !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
-    );
-    const nextUser = laterUsers[0] || null;
-    const assistantRows = all(document, assistantSelector).filter(node => {
-      if (!visible(node) || !(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
-      if (nextUser && !(node.compareDocumentPosition(nextUser) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+    if (replies.length) return replies;
+
+    // Fallback: role attributes can be nested on a descendant in some Muse builds.
+    const userRows = all(document, userSelector).filter(visible).map(messageRowFor);
+    const nextUser = userRows.find(row => {
+      const position = rowUser.compareDocumentPosition(row);
+      return row !== rowUser && !!(position & Node.DOCUMENT_POSITION_FOLLOWING);
+    }) || null;
+    return all(document, assistantSelector).map(messageRowFor).filter(row => {
+      if (!visible(row)) return false;
+      const after = rowUser.compareDocumentPosition(row);
+      if (!(after & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      if (nextUser && !(row.compareDocumentPosition(nextUser) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       return true;
-    });
-    return assistantRows;
+    }).filter((row,index,array)=>array.indexOf(row)===index);
   }
   function assistantMessageText(node) {
     if (!node) return "";
@@ -1147,8 +1175,22 @@
       if (!job.confirmed || !newMessage(job, job.text, job.files)) {
         return { state: "interrupted", response: "" };
       }
-      const user = matchingUserMessage(job, job.text) || last(userSelector);
-      if (!user) return { state: "waiting", response: "" };
+      const user = matchingUserMessage(job, job.text);
+      const rows = messageRows();
+      const roles = rows.map(row => messageRole(row));
+      const userRows = rows.filter((row,index) => roles[index] === "user");
+      const assistantRows = rows.filter((row,index) => roles[index] === "assistant");
+      if (!user) return {
+        state: "waiting", response: "",
+        diagnostics: {
+          messageRows: rows.length,
+          baselineRows: job.messageItemCount,
+          userRows: userRows.length,
+          assistantRows: assistantRows.length,
+          lastRoles: roles.slice(-12),
+          lastRowChars: rows.slice(-6).map(row => messageBodyText(row).length)
+        }
+      };
       const replies = matchingAssistantReplies(user, job.text);
       const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
       const latestReply = replies.at(-1) || null;
@@ -1167,7 +1209,17 @@
       return {
         state: busy ? "working" : response ? "candidate" : "waiting",
         response,
-        length: response.length
+        length: response.length,
+        diagnostics: {
+          messageRows: rows.length,
+          baselineRows: job.messageItemCount,
+          userRows: userRows.length,
+          assistantRows: assistantRows.length,
+          matchedUserChars: messageBodyText(user).length,
+          replyBubbles: replies.length,
+          replyChars: replies.map(row => assistantMessageText(row).length),
+          lastRoles: roles.slice(-12)
+        }
       };
     }
     if (req.op === "snapshot") return snapshot(req);
