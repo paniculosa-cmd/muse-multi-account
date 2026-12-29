@@ -936,13 +936,13 @@ ipcMain.handle('group-chat:create', async event => {
 ipcMain.handle('group-chat:activate', async (event, groupChatId) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   if (groupJobRunning) throw new Error('Tunggu sampai jawaban di Chat grup selesai sebelum berpindah ruang.');
-  const provision = roomProvisionJobs.get(groupChatId);
-  if (provision) await provision;
+  if (roomProvisionJobs.size) await Promise.all([...roomProvisionJobs.values()]);
   return activateGroupChat(groupChatId);
 });
 ipcMain.handle('group-chat:send', async (event, payload) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   if (groupJobRunning) throw new Error('Tunggu sampai semua jawaban akun selesai.');
+  if (roomProvisionJobs.size) await Promise.all([...roomProvisionJobs.values()]);
   const prompt = typeof payload?.prompt === 'string' ? payload.prompt.trim().slice(0, 12000) : '';
   if (!prompt) throw new Error('Tulis pertanyaan terlebih dahulu.');
   const settings = readSettings();
@@ -1093,6 +1093,7 @@ ipcMain.handle('muse:refresh-token-data', async (event, accountId = null) => {
 ipcMain.handle('muse:open-account', async (event, id) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   if (typeof id !== 'string' || !currentAccountIds().has(id)) throw new Error('Akun tidak terdaftar.');
+  if (roomProvisionJobs.size) await Promise.all([...roomProvisionJobs.values()]);
   hideViews();
   const view = createView(id);
   const settings = readSettings();
@@ -1119,8 +1120,9 @@ ipcMain.handle('muse:open-account', async (event, id) => {
     : 'azwa-canvas-' + id;
   return { id, partition, groupChatId: room?.id || null, threadRestored: !!savedThread };
 });
-ipcMain.handle('muse:hide', event => {
+ipcMain.handle('muse:hide', async event => {
   if (!win || event.sender !== win.webContents) return false;
+  if (roomProvisionJobs.size) await Promise.all([...roomProvisionJobs.values()]);
   hideViews();
   return true;
 });
