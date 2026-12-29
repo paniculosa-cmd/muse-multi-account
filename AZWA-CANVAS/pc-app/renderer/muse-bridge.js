@@ -1118,7 +1118,7 @@
       const label = norm(aria || element.title || element.innerText);
       const pel = norm(element.getAttribute("data-pel-click") || element.dataset?.pelClick || "");
       const haystack = (label + " " + pel).toLowerCase();
-      const isNewChat = /new[ _-]?(chat|conversation|thread)|start[ _-]?new[ _-]?(chat|conversation)|chat baru|percakapan baru|obrolan baru|mulai chat baru/.test(haystack);
+      const isNewChat = /new[ _-]?(chat|conversation|thread)|chat[ _-]?new|start[ _-]?new[ _-]?(chat|conversation)|create[ _-]?new[ _-]?(chat|conversation)|chat baru|percakapan baru|obrolan baru|mulai chat baru/.test(haystack);
       if (!isNewChat) return null;
       const rect = element.getBoundingClientRect();
       if (!Number.isFinite(rect.left) || !Number.isFinite(rect.top) ||
@@ -1142,7 +1142,14 @@
       /^(stop|stop task|stop generating|hentikan)$/i.test(title(button))
     )) return { state: "busy" };
     const candidates = newChatCandidates();
-    if (!candidates.length) return { state: "not-found", candidates: [] };
+    if (!candidates.length) {
+      const visibleControls = buttons(document).slice(0, 60).map(element => ({
+        label: norm(element.getAttribute("aria-label") || element.title || element.innerText).slice(0, 80),
+        pel: norm(element.getAttribute("data-pel-click") || element.dataset?.pelClick || "").slice(0, 80),
+        testid: norm(element.getAttribute("data-testid") || "").slice(0, 80)
+      })).filter(item => item.label || item.pel || item.testid).slice(0, 20);
+      return { state: "not-found", candidates: visibleControls };
+    }
     const best = candidates[0];
     const tied = candidates.filter(item => item.score === best.score);
     if (tied.length !== 1) {
