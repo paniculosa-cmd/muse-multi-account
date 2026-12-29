@@ -406,7 +406,12 @@ async function createMuseChatForAccount(account) {
         continue;
       }
       if (prepared?.state === 'not-found') {
-        throw new Error('Tombol New Chat tidak ditemukan. Buka Muse di tab Chat utama dan pastikan tombol New Chat terlihat.');
+        const visible = Array.isArray(prepared.candidates)
+          ? prepared.candidates.map(item => [item.label, item.pel, item.testid].filter(Boolean).join(' / ')).filter(Boolean).join('; ')
+          : '';
+        throw new Error('Tombol New Chat tidak dikenali pada halaman Muse. Kontrol yang terlihat: ' +
+          (visible || 'tidak ada label tombol yang terbaca') +
+          '. Pastikan Muse berada di halaman Chat utama, bukan Feed, Ideas, atau Settings.');
       }
       if (prepared?.state === 'ambiguous') {
         throw new Error('Ada lebih dari satu tombol New Chat; AZWA tidak memilih tombol secara acak.');
