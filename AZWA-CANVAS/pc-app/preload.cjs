@@ -5,14 +5,13 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: value => ipcRenderer.invoke('settings:save', value),
   getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
-  previewTeam: payload => ipcRenderer.invoke('ai-team:preview', payload),
-  startTeamJob: payload => ipcRenderer.invoke('ai-team:start', payload),
-  stopTeamJob: jobId => ipcRenderer.invoke('ai-team:stop', jobId),
-  onTeamEvent: callback => {
+  sendGroupMessage: prompt => ipcRenderer.invoke('group-chat:send', { prompt }),
+  stopGroupMessage: jobId => ipcRenderer.invoke('group-chat:stop', jobId),
+  onGroupChatEvent: callback => {
     if (typeof callback !== 'function') return () => {};
     const listener = (_event, payload) => callback(payload);
-    ipcRenderer.on('ai-team:event', listener);
-    return () => ipcRenderer.removeListener('ai-team:event', listener);
+    ipcRenderer.on('group-chat:event', listener);
+    return () => ipcRenderer.removeListener('group-chat:event', listener);
   },
   refreshTokenData: accountId => ipcRenderer.invoke('muse:refresh-token-data', accountId || null),
   openAccount: id => ipcRenderer.invoke('muse:open-account', id),
