@@ -127,6 +127,7 @@ test('Muse current textarea and global aria-label=Send button are discovered and
     assert.equal(await call({ op: 'send' }), 'clicked');
     assert.equal(await call({ op: 'verify' }), 'confirmed');
     assert.deepEqual(await page.evaluate(() => window.sentPrompts), [prompt]);
+    await page.waitForTimeout(250);
 
     const result = await call({ op: 'teamResult' });
     assert.equal(result.state, 'candidate');
@@ -176,6 +177,7 @@ test('repeating the same prompt matches the new user message, not the old one', 
       await prepareAndFill(call, prompt);
       assert.equal(await call({ op: 'send' }), 'clicked');
       assert.equal(await call({ op: 'verify' }), 'confirmed');
+      await page.waitForTimeout(250);
       const result = await call({ op: 'teamResult' });
       assert.equal(result.state, 'candidate');
       assert.match(result.response, new RegExp('Jawaban ' + round + ' bagian pertama'));
