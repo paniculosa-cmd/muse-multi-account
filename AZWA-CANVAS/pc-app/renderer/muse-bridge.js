@@ -1131,6 +1131,9 @@
         })),
         task: !!(last(userSelector) || last(assistantSelector) || last(genericMessageSelector)),
         files: !!(editor && scope(editor).querySelector("input[type=file]")),
+        messageCount: all(document, '[data-message-item="true"],[data-message-id]').filter(visible).length,
+        userMessageCount: all(document, userSelector).filter(visible).length,
+        latestUserLength: messageBodyText(last(userSelector)).length,
         candidateCount: candidates.length,
         candidates
       };
