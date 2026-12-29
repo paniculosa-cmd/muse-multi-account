@@ -570,7 +570,7 @@ async function inspectGroupAccount(account, runId, groupChatId) {
       : 'Kolom chat Muse belum siap (' + String(result) + ').';
     throw new Error(reason);
   }
-  const diagnosis = await callTeamMuse(account.id, view, { op: 'diagnose' });
+  const diagnosis = await callTeamMuse(bridgeId, view, { op: 'diagnose' });
   const candidates = Array.isArray(diagnosis?.candidates) ? diagnosis.candidates : [];
   const details = candidates.map(item => [item.tag, item.role, item.placeholder, item.aria, item.testid]
     .filter(Boolean).join('/')).filter(Boolean).join(', ');
