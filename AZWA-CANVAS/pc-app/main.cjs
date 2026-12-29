@@ -458,18 +458,18 @@ async function createMuseChatForAccount(account, groupChatId) {
   try {
     await assertMuseLoggedIn(view);
     let prepared = null;
-    let mainChatNavigationClicked = false;
+    let navigationClicked = false;
     for (let attempt = 0; attempt < 30; attempt++) {
       prepared = await callTeamMuse(bridgeId, view, { op: 'newChatPrepare' });
       if (prepared?.state === 'ready') break;
-      if (prepared?.state === 'navigate-main') {
-        if (!mainChatNavigationClicked) {
+      if (prepared?.state === 'navigate-main' || prepared?.state === 'navigate-chats') {
+        if (!navigationClicked) {
           const x = Math.round(prepared.x), y = Math.round(prepared.y);
           if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Posisi tombol kembali ke Chat utama tidak valid.');
           view.webContents.sendInputEvent({ type: 'mouseMove', x, y });
           view.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
           view.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
-          mainChatNavigationClicked = true;
+          navigationClicked = true;
         }
         await delay(900);
         continue;
