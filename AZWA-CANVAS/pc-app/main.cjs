@@ -509,7 +509,7 @@ async function createMuseChatForAccount(account, groupChatId) {
         await delay(300);
         continue;
       }
-      const state = await callTeamMuse(account.id, view, {
+      const state = await callTeamMuse(bridgeId, view, {
         op: 'newChatState',
         beforeUrl: prepared.beforeUrl,
         beforeThread: prepared.beforeThread
