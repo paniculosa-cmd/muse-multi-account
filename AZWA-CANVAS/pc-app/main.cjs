@@ -625,15 +625,8 @@ async function provisionGroupChatThreads(groupChatId) {
       });
       continue;
     }
-    if (!room.fresh) {
-      roomEvent(groupChatId, {
-        kind: 'provision-account', accountId: account.id, displayName: account.name,
-        status: 'not-created'
-      });
-      continue;
-    }
     try {
-      const created = await createMuseChatForAccount(account);
+      const created = await createMuseChatForAccount(account, groupChatId);
       saveGroupThread(groupChatId, account.id, created.url);
       roomEvent(groupChatId, {
         kind: 'provision-account', accountId: account.id, displayName: account.name,
@@ -671,7 +664,7 @@ async function activateGroupChat(groupChatId) {
 async function sendGroupMessageToAccount(job, target) {
   const view = target.view;
   const deliveryId = crypto.randomUUID();
-  let result = await callTeamMuse(target.accountId, view, {
+  let result = await callTeamMuse(target.bridgeId, view, {
     op: 'prepare', id: deliveryId, ticket: target.ticket, batch: job.id
   });
   if (result !== 'ok') throw new Error(
@@ -679,17 +672,17 @@ async function sendGroupMessageToAccount(job, target) {
       ? 'Composer Muse berubah saat menyiapkan pesan. Tunggu sampai Chat selesai dimuat lalu kirim ulang.'
       : 'Persiapan pesan gagal: ' + String(result)
   );
-  result = await callTeamMuse(target.accountId, view, { op: 'fill', id: deliveryId, text: job.prompt });
+  result = await callTeamMuse(target.bridgeId, view, { op: 'fill', id: deliveryId, text: job.prompt });
   if (result !== 'ok') throw new Error('Kolom pesan tidak dapat diisi: ' + String(result));
 
   let clicked = false;
   let sendResult = 'wait';
   for (let attempt = 0; attempt < 90; attempt++) {
     if (job.stopRequested) {
-      await callTeamMuse(target.accountId, view, { op: 'clear', id: deliveryId, force: true });
+      await callTeamMuse(target.bridgeId, view, { op: 'clear', id: deliveryId, force: true });
       throw new Error('Pengiriman dihentikan sebelum tombol kirim ditekan.');
     }
-    result = await callTeamMuse(target.accountId, view, { op: 'send', id: deliveryId });
+    result = await callTeamMuse(target.bridgeId, view, { op: 'send', id: deliveryId });
     sendResult = result;
     if (result && typeof result === 'object' && result.state === 'ready') {
       const x = Math.round(result.x), y = Math.round(result.y);
@@ -705,7 +698,7 @@ async function sendGroupMessageToAccount(job, target) {
       } catch (error) {
         throw new Error('Input mouse native gagal. Hasil pengiriman tidak dipastikan: ' + String(error.message || error));
       }
-      const marked = await callTeamMuse(target.accountId, view, { op: 'markSent', id: deliveryId });
+      const marked = await callTeamMuse(target.bridgeId, view, { op: 'markSent', id: deliveryId });
       if (marked !== 'clicked') {
         throw new Error('Klik native sudah dikirim tetapi konfirmasi internal tidak cocok (' + String(marked) + '). Periksa chat Muse; AZWA tidak akan mengirim ulang.');
       }
@@ -717,7 +710,7 @@ async function sendGroupMessageToAccount(job, target) {
     throw new Error('Status pengiriman: ' + String(result));
   }
   if (!clicked) {
-    const diagnosis = await callTeamMuse(target.accountId, view, { op: 'diagnose' }).catch(() => null);
+    const diagnosis = await callTeamMuse(target.bridgeId, view, { op: 'diagnose' }).catch(() => null);
     const candidates = Array.isArray(diagnosis?.sendCandidates) ? diagnosis.sendCandidates : [];
     const candidateText = candidates.length
       ? candidates.map(item =>
@@ -736,7 +729,7 @@ async function sendGroupMessageToAccount(job, target) {
   let verifyLast = '';
   let verifyStarted = Date.now();
   for (let attempt = 0; attempt < 40; attempt++) {
-    result = await callTeamMuse(target.accountId, view, { op: 'verify', id: deliveryId });
+    result = await callTeamMuse(target.bridgeId, view, { op: 'verify', id: deliveryId });
     if (result === 'confirmed' || result === 'confirmed-reply-fallback') {
       verified = true;
       break;
@@ -747,7 +740,7 @@ async function sendGroupMessageToAccount(job, target) {
       : 'Konfirmasi pengiriman gagal: ' + String(result));
   }
   if (!verified) {
-    const diagnosis = await callTeamMuse(target.accountId, view, { op: 'diagnose' }).catch(() => null);
+    const diagnosis = await callTeamMuse(target.bridgeId, view, { op: 'diagnose' }).catch(() => null);
     throw new Error(
       'Muse menerima klik, tetapi bubble pesan pengguna belum dapat diverifikasi dalam 30 detik. ' +
       'Baris chat terdeteksi: ' + String(diagnosis?.messageCount ?? 'tidak tersedia') +
@@ -765,7 +758,7 @@ async function sendGroupMessageToAccount(job, target) {
   let lastDiagnostics = null;
   for (let attempt = 0; attempt < 360; attempt++) {
     await delay(1000);
-    result = await callTeamMuse(target.accountId, view, { op: 'teamResult', id: deliveryId });
+    result = await callTeamMuse(target.bridgeId, view, { op: 'teamResult', id: deliveryId });
     if (result && typeof result === 'object' && result.diagnostics) lastDiagnostics = result.diagnostics;
     if (result?.state === 'interrupted') {
       throw new Error('Percakapan berubah saat Muse menjawab. Jawaban tidak diteruskan; periksa chat akun ini.');
@@ -998,10 +991,6 @@ ipcMain.handle('group-chat:create', async event => {
   if (groupJobRunning || roomProvisionJobs.size) throw new Error('Selesaikan pekerjaan ruang aktif sebelum membuat Chat baru.');
   let settings = readSettings();
   if (settings.groupChats.length >= 50) throw new Error('Batas 50 ruang Chat grup sudah tercapai.');
-  // Preserve the current Muse conversations as the default room mapping before
-  // provisioning any new-chat threads for the new AZWA room.
-  captureActiveMuseThreads();
-  settings = readSettings();
   const id = 'group-' + crypto.randomBytes(10).toString('hex');
   const room = {
     id,
