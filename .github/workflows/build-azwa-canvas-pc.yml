@@ -2,6 +2,13 @@ name: Build AZWA CANVAS PC Portable
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - azwa-canvas/development
+    paths:
+      - 'AZWA-CANVAS/pc-app/**'
+      - '.github/workflows/build-azwa-canvas-pc.yml'
 
 permissions:
   contents: read
