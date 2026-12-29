@@ -1,6 +1,6 @@
 {
   "name": "azwa-canvas-pc",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "AZWA CANVAS local-first PC workspace",
   "main": "main.cjs",
   "author": "AZWA CANVAS",
