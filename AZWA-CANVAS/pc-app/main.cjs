@@ -797,8 +797,15 @@ async function runGroupChatJob(job) {
       return;
     }
     groupEvent(job.id, { kind: 'sending-started', active: ready.length, skipped: checked.length - ready.length });
-    await Promise.all(ready.map(async item => {
+    // Muse native input is delivered only to the focused, visible WebContentsView.
+    // Serialize account sends; concurrent hidden views can receive no click or race.
+    for (const item of ready) {
       const target = item.target;
+      hideViews();
+      target.view.setBounds(bounds);
+      target.view.setVisible(true);
+      activeId = target.accountId;
+      await delay(250);
       groupEvent(job.id, {
         kind: 'account-status', accountId: target.accountId,
         displayName: target.displayName, email: target.email, status: 'sending'
@@ -820,8 +827,11 @@ async function runGroupChatJob(job) {
           displayName: target.displayName, email: target.email,
           status: 'failed', reason: String(error.message || error)
         });
+      } finally {
+        target.view.setVisible(false);
+        if (activeId === target.accountId) activeId = null;
       }
-    }));
+    }
     groupEvent(job.id, { kind: 'job-completed', active: ready.length, skipped: checked.length - ready.length });
   } catch (error) {
     groupEvent(job.id, { kind: 'job-failed', message: String(error.message || error) });
