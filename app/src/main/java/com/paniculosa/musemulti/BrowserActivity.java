@@ -2,6 +2,8 @@ package com.paniculosa.musemulti;
 
 import android.app.Activity;
 import android.graphics.Color;
+import android.net.Uri;
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -14,11 +16,14 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.webkit.ValueCallback;
 
 public abstract class BrowserActivity extends Activity {
     protected abstract int accountNumber();
     private WebView web;
     private EditText address;
+    private ValueCallback<Uri[]> fileChooserCallback;
+    private static final int FILE_CHOOSER_REQUEST = 1001;
 
     @Override public void onCreate(Bundle saved) {
         // Each account activity runs in its own Android process. Set its WebView data suffix
@@ -35,7 +40,7 @@ public abstract class BrowserActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         address = new EditText(this);
         address.setSingleLine(true);
-        address.setText("https://");
+        address.setText("https://muse.ai/");
         address.setHint("Masukkan alamat situs");
         address.setTextColor(Color.WHITE);
         address.setHintTextColor(0xFFB9BBC8);
@@ -60,7 +65,22 @@ public abstract class BrowserActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public void onPageFinished(WebView view, String url) { address.setText(url); }
         });
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
+                fileChooserCallback = callback;
+                Intent intent = params.createIntent();
+                try {
+                    startActivityForResult(intent, FILE_CHOOSER_REQUEST);
+                    return true;
+                } catch (Exception e) {
+                    fileChooserCallback = null;
+                    Toast.makeText(BrowserActivity.this, "Pemilih file tidak tersedia", Toast.LENGTH_SHORT).show();
+                    return false;
+                }
+            }
+        });
         root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout nav = new LinearLayout(this);
@@ -77,8 +97,16 @@ public abstract class BrowserActivity extends Activity {
         address.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_GO) { loadAddress(); return true; } return false; });
         back.setOnClickListener(v -> { if (web.canGoBack()) web.goBack(); });
         forward.setOnClickListener(v -> { if (web.canGoForward()) web.goForward(); });
-        home.setOnClickListener(v -> web.loadUrl("https://www.google.com/"));
+        home.setOnClickListener(v -> web.loadUrl("https://muse.ai/"));
         web.loadUrl("https://www.google.com/");
+    }
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
+            Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            fileChooserCallback.onReceiveValue(results);
+            fileChooserCallback = null;
+        }
     }
     private void loadAddress() {
         String s = address.getText().toString().trim();
@@ -87,6 +115,10 @@ public abstract class BrowserActivity extends Activity {
         try { web.loadUrl(s); } catch (Exception e) { Toast.makeText(this, "Alamat tidak valid", Toast.LENGTH_SHORT).show(); }
     }
     @Override public void onBackPressed() { if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed(); }
-    @Override protected void onDestroy() { if (web != null) { web.stopLoading(); web.destroy(); } super.onDestroy(); }
+    @Override protected void onDestroy() {
+        if (fileChooserCallback != null) { fileChooserCallback.onReceiveValue(null); fileChooserCallback = null; }
+        if (web != null) { web.stopLoading(); web.destroy(); }
+        super.onDestroy();
+    }
     private int dp(int v) { return (int)(v * getResources().getDisplayMetrics().density + 0.5f); }
 }
