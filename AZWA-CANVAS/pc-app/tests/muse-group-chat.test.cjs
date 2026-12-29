@@ -67,32 +67,49 @@ function callCode(b, args) {
 function fixtureHtml(options = {}) {
   const sendButton = options.sendButton !== false;
   const disabled = options.disabled === true;
+  const prehydrate = options.prehydrate === true;
+  const historyMotion = prehydrate ? 'pending' : 'complete';
+  const composerAttr = prehydrate ? 'data-hatch-composer-prehydration-input="true"' : '';
   const send = sendButton
     ? '<button id="muse-send" type="button" aria-label="Send" ' + (disabled ? 'disabled' : '') + '>➤</button>'
     : '';
   return '<!doctype html><html><head><meta charset="utf-8"><title>Muse Chat fixture</title></head><body>' +
-    '<main id="muse-main"><h1>Chat</h1><section id="chat-log" data-conversation-id="fixture-thread"></section></main>' +
-    '<section id="composer-portal"><div class="editor-wrap"><textarea aria-label="Message" placeholder="Message"></textarea></div></section>' +
+    '<main id="muse-main"><h1>Chat</h1><div id="history" role="log" data-initial-history-motion="' + historyMotion + '"></div>' +
+    '<section id="chat-log" data-conversation-id="fixture-thread"></section></main>' +
+    '<section id="composer-portal"><div class="editor-wrap"><textarea aria-label="Message" placeholder="Message" ' + composerAttr + '></textarea></div></section>' +
     '<div id="global-actions">' + send + '</div>' +
     '<script>' +
-    'window.sentPrompts = []; window.answerCount = 0;' +
-    'const editor = document.querySelector(\'textarea[aria-label="Message"]\');' +
+    'window.sentPrompts = []; window.answerCount = 0; window.lastClickTrusted = null;' +
     'const log = document.querySelector("#chat-log");' +
+    'let editor = document.querySelector(\'textarea[placeholder="Message"]\');' +
     'const sendButton = document.querySelector("#muse-send");' +
-    'if (sendButton) sendButton.addEventListener("click", () => {' +
+    (prehydrate
+      ? 'setTimeout(() => {' +
+        'const old = document.querySelector("textarea");' +
+        'const replacement = old.cloneNode(); replacement.removeAttribute("data-hatch-composer-prehydration-input"); old.replaceWith(replacement); editor = replacement;' +
+        'const prior = document.createElement("div"); prior.dataset.messageItem = "true"; prior.dataset.messageRole = "user"; prior.dataset.messageId = "history-1";' +
+        'const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = "Pertanyaan lama"; prior.append(prose); log.append(prior);' +
+        'document.querySelector("#history").setAttribute("data-initial-history-motion","complete");' +
+      '}, 300);'
+      : '') +
+    'if (sendButton) sendButton.addEventListener("click", event => {' +
+      'window.lastClickTrusted = event.isTrusted;' +
       'if (!editor.value.trim() || sendButton.disabled) return;' +
       'const prompt = editor.value; editor.value = ""; window.sentPrompts.push(prompt);' +
-      'const user = document.createElement("div"); user.dataset.messageItem = ""; user.dataset.messageRole = "user";' +
+      'const user = document.createElement("div"); user.dataset.messageItem = "true"; user.dataset.messageRole = "user"; user.dataset.messageId = "optimistic-" + window.sentPrompts.length; user.setAttribute("aria-busy","true");' +
+      'const author = document.createElement("span"); author.className = "author-label"; author.textContent = "You"; user.append(author);' +
       'const userBody = document.createElement("div"); userBody.className = "prose"; userBody.textContent = prompt; user.append(userBody); log.append(user);' +
+      'setTimeout(() => { user.dataset.messageId = "final-" + window.sentPrompts.length; user.removeAttribute("aria-busy"); }, 160);' +
       'const thisAnswer = ++window.answerCount;' +
       'setTimeout(() => {' +
         '[["first","Jawaban " + thisAnswer + " bagian pertama."],["middle","Jawaban " + thisAnswer + " bagian kedua."],["last","Jawaban " + thisAnswer + " penutup."]].forEach(([position,text]) => {' +
-          'const message = document.createElement("div"); message.dataset.messageItem = ""; message.dataset.messageRole = "assistant"; message.dataset.messageGroupPosition = position;' +
+          'const message = document.createElement("div"); message.dataset.messageItem = "true"; message.dataset.messageRole = "assistant"; message.dataset.messageId = "assistant-" + thisAnswer + "-" + position; message.dataset.messageGroupPosition = position;' +
           'const prose = document.createElement("div"); prose.className = "prose"; prose.textContent = text; message.append(prose); log.append(message);' +
         '});' +
-      '}, 120);' +
+      '}, 260);' +
     '});' +
-    '</script></body></html>';
+    '</script>' +
+    '</body></html>';
 }
 
 async function openMuseFixture(options = {}) {
@@ -114,7 +131,14 @@ async function prepareAndFill(call, prompt) {
   assert.equal(await call({ op: 'fill', text: prompt }), 'ok');
 }
 
-test('Muse current textarea and global aria-label=Send button are discovered and clicked', async () => {
+async function nativeSend(page, call) {
+  const target = await call({ op: 'send' });
+  assert.equal(target?.state, 'ready', 'bridge must return a native click target');
+  await page.mouse.click(target.x, target.y);
+  return call({ op: 'markSent' });
+}
+
+test('Muse current textarea and global aria-label=Send button use a trusted native click', async () => {
   const { page, call } = await openMuseFixture();
   try {
     const diagnosis = await call({ op: 'diagnose' });
@@ -124,16 +148,40 @@ test('Muse current textarea and global aria-label=Send button are discovered and
 
     const prompt = 'Tes Muse: tombol Send global';
     await prepareAndFill(call, prompt);
-    assert.equal(await call({ op: 'send' }), 'clicked');
+    assert.equal(await nativeSend(page, call), 'clicked');
+    assert.equal(await call({ op: 'verify' }), 'wait', 'optimistic user row should not be accepted while aria-busy');
+    await page.waitForTimeout(220);
     assert.equal(await call({ op: 'verify' }), 'confirmed');
     assert.deepEqual(await page.evaluate(() => window.sentPrompts), [prompt]);
-    await page.waitForTimeout(250);
+    assert.equal(await page.evaluate(() => window.lastClickTrusted), true, 'native click must be trusted');
 
+    await page.waitForTimeout(300);
     const result = await call({ op: 'teamResult' });
     assert.equal(result.state, 'candidate');
     assert.match(result.response, /Jawaban 1 bagian pertama/);
     assert.match(result.response, /Jawaban 1 bagian kedua/);
     assert.match(result.response, /Jawaban 1 penutup/);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Muse history hydration finishes before inspection and composer remount does not invalidate the ticket', async () => {
+  const { page, call } = await openMuseFixture({ prehydrate: true });
+  try {
+    const first = await call({ op: 'inspect' });
+    assert.equal(first, 'wait', 'pre-hydration page must not mint a ticket');
+    await page.waitForTimeout(380);
+    const inspection = await call({ op: 'inspect' });
+    assert.ok(inspection && inspection.ticket, 'complete history should enable inspection');
+
+    // Muse may replace its pre-hydration textarea after the history appears.
+    await page.locator('textarea').evaluate(element => {
+      const replacement = element.cloneNode();
+      replacement.removeAttribute('data-hatch-composer-prehydration-input');
+      element.replaceWith(replacement);
+    });
+    assert.equal(await call({ op: 'prepare', ticket: inspection.ticket, batch: 'fixture-batch' }), 'ok');
   } finally {
     await page.close();
   }
@@ -145,9 +193,11 @@ test('Muse disabled Send button waits until enabled, then sends once', async () 
     await prepareAndFill(call, 'Tes tombol nonaktif');
     assert.equal(await call({ op: 'send' }), 'wait');
     await page.locator('#muse-send').evaluate(button => { button.disabled = false; });
-    assert.equal(await call({ op: 'send' }), 'clicked');
+    assert.equal(await nativeSend(page, call), 'clicked');
+    await page.waitForTimeout(220);
     assert.equal(await call({ op: 'verify' }), 'confirmed');
     assert.equal(await page.evaluate(() => window.sentPrompts.length), 1);
+    assert.equal(await page.evaluate(() => window.lastClickTrusted), true);
   } finally {
     await page.close();
   }
@@ -169,15 +219,16 @@ test('Muse missing Send button returns a diagnostic status without sending', asy
   }
 });
 
-test('repeating the same prompt matches the new user message, not the old one', async () => {
+test('repeating the same prompt matches the new Muse user message, not the old one', async () => {
   const { page, call } = await openMuseFixture();
   try {
     const prompt = 'Pertanyaan yang sama';
     for (let round = 1; round <= 2; round++) {
       await prepareAndFill(call, prompt);
-      assert.equal(await call({ op: 'send' }), 'clicked');
+      assert.equal(await nativeSend(page, call), 'clicked');
+      await page.waitForTimeout(220);
       assert.equal(await call({ op: 'verify' }), 'confirmed');
-      await page.waitForTimeout(250);
+      await page.waitForTimeout(320);
       const result = await call({ op: 'teamResult' });
       assert.equal(result.state, 'candidate');
       assert.match(result.response, new RegExp('Jawaban ' + round + ' bagian pertama'));
@@ -185,6 +236,7 @@ test('repeating the same prompt matches the new user message, not the old one', 
       assert.equal(await call({ op: 'clear' }), 'ok');
     }
     assert.deepEqual(await page.evaluate(() => window.sentPrompts), [prompt, prompt]);
+    assert.equal(await page.evaluate(() => window.lastClickTrusted), true);
   } finally {
     await page.close();
   }
