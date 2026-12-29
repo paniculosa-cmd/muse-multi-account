@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('azwa', Object.freeze({
   getSessionStats: () => ipcRenderer.invoke('muse:session-stats'),
   createGroupChat: () => ipcRenderer.invoke('group-chat:create'),
   activateGroupChat: groupChatId => ipcRenderer.invoke('group-chat:activate', groupChatId),
+  archiveGroupChat: (groupChatId, archived) => ipcRenderer.invoke('group-chat:archive', { groupChatId, archived }),
+  deleteGroupChat: groupChatId => ipcRenderer.invoke('group-chat:delete', groupChatId),
   sendGroupMessage: (prompt, groupChatId) => ipcRenderer.invoke('group-chat:send', { prompt, groupChatId }),
   stopGroupMessage: jobId => ipcRenderer.invoke('group-chat:stop', jobId),
   onGroupChatEvent: callback => {
