@@ -463,17 +463,23 @@ async function addAccount() {
     alert('Maksimal 10 akun.');
     return;
   }
-  const name = prompt('Nama akun Muse baru:');
-  if (!name || !name.trim()) return;
+  const name = prompt('Nama tampilan akun (kosongkan agar AZWA memakai nama dari email Muse):');
+  if (name === null) return;
   const normalized = name.trim().slice(0, 48);
-  if (state.accounts.some(item => item.name.toLowerCase() === normalized.toLowerCase())) {
+  if (normalized && state.accounts.some(item => item.name.toLowerCase() === normalized.toLowerCase())) {
     alert('Nama akun tersebut sudah ada.');
     return;
   }
   const id = 'acct-' + crypto.randomUUID().replace(/-/g, '').slice(0, 12);
-  state.accounts.push({ id, name: normalized, teamRole: TEAM_ROLE_DEFAULTS[state.accounts.length] || 'Anggota Tim' });
+  const fallback = 'Akun ' + String(state.accounts.length + 1).padStart(2, '0');
+  state.accounts.push({
+    id,
+    name: normalized || fallback,
+    nameMode: normalized ? 'manual' : 'auto',
+    teamRole: TEAM_ROLE_DEFAULTS[state.accounts.length] || 'Anggota Tim'
+  });
   await saveState();
-  addLog('Menambahkan akun ' + normalized + '.');
+  addLog('Menambahkan akun ' + (normalized || fallback) + '.');
 }
 function formatClock() {
   const date = new Date();
@@ -520,7 +526,11 @@ $('saveSettings').onclick = async () => {
 $('saveNames').onclick = async () => {
   document.querySelectorAll('[data-name]').forEach(input => {
     const item = state.accounts.find(account => account.id === input.dataset.name);
-    if (item) item.name = input.value.trim().slice(0, 48) || item.name;
+    const value = input.value.trim().slice(0, 48);
+    if (item && value && value !== item.name) {
+      item.name = value;
+      item.nameMode = 'manual';
+    }
   });
   document.querySelectorAll('[data-role]').forEach(input => {
     const item = state.accounts.find(account => account.id === input.dataset.role);
@@ -535,18 +545,16 @@ $('saveNames').onclick = async () => {
       $('accountSub').textContent = 'Workspace ' + item.name + ' · sesi browser terpisah';
     }
   }
-  renderTeamRoleOverview();
-  if (teamPlan) {
-    teamPreview = null;
-    $('teamStart').disabled = true;
-    $('teamPlanStatus').textContent = 'Nama atau jabatan berubah. Susun ulang rencana dan periksa tujuan.';
-  }
-  addLog('Mengubah nama dan jabatan akun.');
+  addLog('Menyimpan nama dan jabatan akun.');
 };
 $('saveSingle').onclick = async () => {
   const item = currentAccount();
   if (!item) return;
-  item.name = $('singleName').value.trim().slice(0, 48) || item.name;
+  const value = $('singleName').value.trim().slice(0, 48);
+  if (value) {
+    item.name = value;
+    item.nameMode = 'manual';
+  }
   await saveState();
   $('accountTitle').textContent = item.name;
   $('workTitle').textContent = item.name + ' · Muse Workspace';
@@ -555,81 +563,26 @@ $('saveSingle').onclick = async () => {
 $('openMuse').onclick = () => openAccount(accountId);
 $('openMuse2').onclick = () => openAccount(accountId);
 $('fullToggle').onclick = () => setFullWorkspace(!fullWorkspace);
-$('teamBrief').addEventListener('input', () => {
-  $('teamBriefCount').textContent = $('teamBrief').value.length + ' / 12000';
-  if (teamPlan && $('teamBrief').value.trim() !== teamPlan.brief) {
-    teamPreview = null;
-    $('teamStart').disabled = true;
-    $('teamPlanStatus').textContent = 'Brief berubah. Susun ulang rencana dan periksa tujuan sebelum mengirim.';
+$('editGroupName').onclick = async () => {
+  const value = prompt('Nama ruang diskusi:', state.groupName || 'Chat grup');
+  if (value === null) return;
+  state.groupName = value.trim().slice(0, 60) || 'Chat grup';
+  await saveState();
+  $('crumb').textContent = pageLabel('ai-team');
+};
+$('groupSend').onclick = sendGroupPrompt;
+$('groupInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    sendGroupPrompt();
   }
 });
-$('teamBuildPlan').onclick = buildTeamPlan;
-$('teamCheckTargets').onclick = async () => {
-  if (!teamPlan) return;
-  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
-  if (!selected.length) return alert('Pilih minimal satu anggota.');
-  const button = $('teamCheckTargets');
-  button.disabled = true;
-  button.textContent = 'Memeriksa tujuan…';
-  teamPreview = null;
-  renderTeamPlan();
-  try {
-    teamPreview = await window.azwa.previewTeam({ agents: selected.map(agent => ({ accountId: agent.accountId })) });
-    renderTeamPlan();
-    if (!teamPreview.ready) $('teamPlanStatus').textContent = 'Ada akun yang belum siap. Buka akun tersebut, login, lalu coba periksa lagi.';
-  } catch (error) {
-    $('teamDestinations').innerHTML = '<p class="team-blocked">' + esc(error.message) + '</p>';
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Periksa akun & tujuan';
-  }
-};
-$('teamStart').onclick = async () => {
-  if (!teamPlan || !teamPreview?.ready) return;
-  const selected = teamPlan.agents.filter(agent => teamSelected.has(agent.accountId));
-  if (!selected.length) return;
-  if (!confirm('Kirim tugas sesuai urutan kepada ' + selected.length + ' akun yang dipilih? Akun lain tidak akan menerima pesan.')) return;
-  $('teamStart').disabled = true;
-  $('teamStop').disabled = false;
-  $('teamRun').classList.remove('hidden');
-  $('teamTimeline').innerHTML = '';
-  try {
-    const result = await window.azwa.startTeamJob({
-      brief: teamPlan.brief,
-      agents: selected.map(agent => {
-        const target = teamPreview.agents.find(item => item.accountId === agent.accountId);
-        return {
-          accountId: agent.accountId,
-          task: agent.task + '\\n\\nTanggung jawab jabatan: ' + roleTask(agent.teamRole),
-          expectedThread: target?.destination || '',
-          expectedAccountLabel: target?.accountLabel || ''
-        };
-      })
-    });
-    teamJobId = result.jobId;
-    $('teamRunStatus').textContent = 'Job ' + result.jobId.slice(0, 8) + ' dimulai.';
-  } catch (error) {
-    $('teamStart').disabled = false;
-    $('teamStop').disabled = true;
-    alert('Pekerjaan tidak dapat dimulai: ' + error.message);
-  }
-};
-$('teamStop').onclick = async () => {
-  if (!teamJobId) return;
-  await window.azwa.stopTeamJob(teamJobId);
-  $('teamStop').disabled = true;
-};
-window.azwa.onTeamEvent(event => {
-  if (!teamJobId && event.kind === 'job-started') teamJobId = event.jobId;
-  if (event.jobId !== teamJobId) return;
-  addTeamTimeline(event.kind, event);
-  if (['job-completed','job-failed','job-stopped'].includes(event.kind)) {
-    // Do not rerun the same plan automatically: some earlier agents may already have sent work.
-    $('teamStart').disabled = true;
-    $('teamStop').disabled = true;
-    $('teamPlanStatus').textContent = 'Job selesai atau berhenti. Buat rencana baru setelah memeriksa hasil sebelumnya.';
-  }
+$('groupInput').addEventListener('input', event => {
+  const element = event.target;
+  element.style.height = 'auto';
+  element.style.height = Math.min(element.scrollHeight, 180) + 'px';
 });
+window.azwa.onGroupChatEvent(handleGroupChatEvent);
 async function refreshTokenData(accountId = null, silent = false) {
   if (tokenRefreshInProgress) return;
   tokenRefreshInProgress = true;
@@ -694,6 +647,10 @@ document.querySelectorAll('.page').forEach(element => element.addEventListener('
   try {
     const stored = JSON.parse(localStorage.getItem('azwa-pc-log') || '[]');
     if (Array.isArray(stored)) logs = stored.slice(-100);
+  } catch {}
+  try {
+    const storedMessages = JSON.parse(localStorage.getItem('azwa-group-chat-messages') || '[]');
+    if (Array.isArray(storedMessages)) groupMessages = storedMessages.slice(-250);
   } catch {}
   try { sessionStats = await window.azwa.getSessionStats(); } catch {}
   renderAll();
