@@ -315,6 +315,10 @@ async function inspectGroupAccount(account, runId) {
   ].join('\n');
   const loginState = await view.webContents.executeJavaScript(loginScript, true);
   if (loginState?.loginRequired) throw new Error('Belum login ke Muse.');
+  // Read optional profile email before minting the one-shot inspection ticket.
+  // Do not await anything between inspect(ticket) and prepare(ticket): Muse can
+  // hydrate/remount its composer during an otherwise harmless async read.
+  const email = await readVisibleMuseEmail(view);
   const review = runId + '-' + account.id + '-' + crypto.randomBytes(6).toString('hex');
   for (let attempt = 0; attempt < 25; attempt++) {
     const result = await callTeamMuse(account.id, view, { op: 'inspect', idle: true, review });
@@ -327,7 +331,6 @@ async function inspectGroupAccount(account, runId) {
       continue;
     }
     if (result && typeof result === 'object' && result.ticket) {
-      const email = await readVisibleMuseEmail(view);
       return {
         accountId: account.id,
         accountName: account.name,
@@ -364,14 +367,16 @@ async function sendGroupMessageToAccount(job, target) {
   let result = await callTeamMuse(target.accountId, view, {
     op: 'prepare', id: deliveryId, ticket: target.ticket, batch: job.id
   });
-  if (result !== 'ok') throw new Error('Persiapan pesan gagal: ' + String(result));
+  if (result !== 'ok') throw new Error(
+    result === 'changed'
+      ? 'Composer Muse berubah saat menyiapkan pesan. Tunggu sampai Chat selesai dimuat lalu kirim ulang.'
+      : 'Persiapan pesan gagal: ' + String(result)
+  );
   result = await callTeamMuse(target.accountId, view, { op: 'fill', id: deliveryId, text: job.prompt });
   if (result !== 'ok') throw new Error('Kolom pesan tidak dapat diisi: ' + String(result));
 
   let clicked = false;
   let sendResult = 'wait';
-  // Muse may keep its Send button disabled while the editor updates. Match the
-  // independent Muse provider behavior: allow up to 60 seconds for readiness.
   for (let attempt = 0; attempt < 90; attempt++) {
     if (job.stopRequested) {
       await callTeamMuse(target.accountId, view, { op: 'clear', id: deliveryId, force: true });
@@ -379,7 +384,27 @@ async function sendGroupMessageToAccount(job, target) {
     }
     result = await callTeamMuse(target.accountId, view, { op: 'send', id: deliveryId });
     sendResult = result;
-    if (result === 'clicked') { clicked = true; break; }
+    if (result && typeof result === 'object' && result.state === 'ready') {
+      const x = Math.round(result.x), y = Math.round(result.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        throw new Error('Posisi tombol Kirim Muse tidak valid; pesan belum dikirim.');
+      }
+      try {
+        // Send a trusted native Electron mouse click. HTMLElement.click() from
+        // page JS is untrusted and Muse may ignore it.
+        view.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+        view.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+        view.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      } catch (error) {
+        throw new Error('Input mouse native gagal. Hasil pengiriman tidak dipastikan: ' + String(error.message || error));
+      }
+      const marked = await callTeamMuse(target.accountId, view, { op: 'markSent', id: deliveryId });
+      if (marked !== 'clicked') {
+        throw new Error('Klik native sudah dikirim tetapi konfirmasi internal tidak cocok (' + String(marked) + '). Periksa chat Muse; AZWA tidak akan mengirim ulang.');
+      }
+      clicked = true;
+      break;
+    }
     if (result === 'wait') { await delay(650); continue; }
     if (result === 'send-missing') break;
     throw new Error('Status pengiriman: ' + String(result));
@@ -401,35 +426,55 @@ async function sendGroupMessageToAccount(job, target) {
   }
 
   let verified = false;
-  for (let attempt = 0; attempt < 18; attempt++) {
+  let verifyLast = '';
+  let verifyStarted = Date.now();
+  for (let attempt = 0; attempt < 40; attempt++) {
     result = await callTeamMuse(target.accountId, view, { op: 'verify', id: deliveryId });
     if (result === 'confirmed') { verified = true; break; }
     if (result === 'wait') { await delay(750); continue; }
     throw new Error(result === 'uncertain'
-      ? 'Pesan mungkin terkirim tetapi belum terverifikasi. Periksa chat Muse sebelum mengirim ulang.'
+      ? 'Pesan mungkin terkirim tetapi konteks Muse berubah. Periksa chat akun ini; AZWA tidak akan mengirim ulang otomatis.'
       : 'Konfirmasi pengiriman gagal: ' + String(result));
   }
-  if (!verified) throw new Error('Pesan belum dapat diverifikasi. Tidak ada pengiriman ulang otomatis.');
+  if (!verified) {
+    const diagnosis = await callTeamMuse(target.accountId, view, { op: 'diagnose' }).catch(() => null);
+    throw new Error(
+      'Muse menerima klik, tetapi bubble pesan pengguna belum dapat diverifikasi dalam 30 detik. ' +
+      'Baris chat terdeteksi: ' + String(diagnosis?.messageCount ?? 'tidak tersedia') +
+      '. Periksa workspace akun ini sebelum mengulang pertanyaan.'
+    );
+  }
   groupEvent(job.id, {
     kind: 'account-status', accountId: target.accountId,
     displayName: target.displayName, email: target.email, status: 'thinking'
   });
+
   let lastResponse = '';
-  let stableCount = 0;
-  for (let attempt = 0; attempt < 150; attempt++) {
-    await delay(2500);
+  let stableSince = 0;
+  let responseReceived = false;
+  for (let attempt = 0; attempt < 360; attempt++) {
+    await delay(1000);
     result = await callTeamMuse(target.accountId, view, { op: 'teamResult', id: deliveryId });
     if (result?.state === 'interrupted') {
-      throw new Error('Percakapan berubah saat Muse menjawab. Periksa chat akun ini secara manual.');
+      throw new Error('Percakapan berubah saat Muse menjawab. Jawaban tidak diteruskan; periksa chat akun ini.');
     }
     if (result && typeof result === 'object' && result.response) {
-      if (result.state === 'candidate' && result.response === lastResponse) stableCount++;
-      else stableCount = result.state === 'candidate' ? 1 : 0;
-      lastResponse = result.response;
-      if (stableCount >= 2) return result.response.slice(0, 16000);
+      responseReceived = true;
+      if (result.state === 'candidate' && result.response === lastResponse) {
+        if (!stableSince) stableSince = Date.now();
+        if (Date.now() - stableSince >= 6000) return result.response.slice(0, 16000);
+      } else {
+        lastResponse = result.response;
+        stableSince = result.state === 'candidate' ? Date.now() : 0;
+      }
+    } else if (result?.state === 'working' || result?.state === 'waiting') {
+      stableSince = 0;
+      if (typeof result.response === 'string' && result.response) lastResponse = result.response;
     }
   }
-  throw new Error('Muse belum memberikan jawaban stabil dalam batas waktu. Pesan mungkin sudah terkirim; periksa workspace akun ini.');
+  throw new Error(responseReceived
+    ? 'Muse mulai menjawab tetapi teksnya belum stabil dalam 6 menit. Periksa jawaban di workspace akun ini.'
+    : 'Pesan sudah diverifikasi terkirim, tetapi Muse belum memberikan bubble jawaban dalam 6 menit.');
 }
 
 async function runGroupChatJob(job) {
