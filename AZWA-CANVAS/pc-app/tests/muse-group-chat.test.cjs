@@ -148,7 +148,10 @@ function fixtureHtml(options = {}) {
         '}' +
       '}, 260);' +
     '});' +
-    'document.querySelectorAll("#new-chat-actions button").forEach(button => button.addEventListener("click", () => {' +
+    'document.querySelector("#back-to-main")?.addEventListener("click", () => {' +
+      'document.querySelector("#back-to-main").remove(); document.querySelector("#new-chat-0").style.display = ""; history.pushState({}, "", "/chat/main-fixture");' +
+    '});' +
+    'document.querySelectorAll("#new-chat-actions button[aria-label=\\"New chat\\"]").forEach(button => button.addEventListener("click", () => {' +
       'window.newChatCount = (window.newChatCount || 0) + 1; history.pushState({}, "", "/chat/new-fixture-" + window.newChatCount);' +
     '}));' +
     '</script>' +
