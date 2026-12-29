@@ -260,7 +260,8 @@ function renderGroupTabs() {
     button.onclick = () => switchGroupRoom(button.dataset.groupRoom);
   });
   const newButton = $('newGroupChat');
-  if (newButton) newButton.disabled = groupBusy || !!roomProvisionStatus.get(activeGroupChatId)?.running;
+  const anyProvisionRunning = [...roomProvisionStatus.values()].some(item => item.running);
+  if (newButton) newButton.disabled = groupBusy || anyProvisionRunning;
 }
 function renderGroupMembers() {
   const host = $('groupMembers');
