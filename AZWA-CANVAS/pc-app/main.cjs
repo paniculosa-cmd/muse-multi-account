@@ -94,6 +94,7 @@ function clean(value) {
       title: typeof item.title === 'string' ? (item.title.trim().slice(0, 60) || 'Chat baru') : 'Chat baru',
       createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
       fresh: item.fresh === true,
+      archived: item.archived === true,
       threads
     });
   }
@@ -943,6 +944,42 @@ ipcMain.handle('group-chat:activate', async (event, groupChatId) => {
   if (groupJobRunning) throw new Error('Tunggu sampai jawaban di Chat grup selesai sebelum berpindah ruang.');
   if (roomProvisionJobs.size) await Promise.all([...roomProvisionJobs.values()]);
   return activateGroupChat(groupChatId);
+});
+ipcMain.handle('group-chat:archive', async (event, payload) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  if (groupJobRunning || roomProvisionJobs.size) throw new Error('Tunggu pekerjaan Chat grup selesai sebelum mengelola ruang.');
+  const settings = readSettings();
+  const room = groupRoomById(payload?.groupChatId, settings);
+  if (!room) throw new Error('Ruang Chat grup tidak ditemukan.');
+  const archived = payload?.archived === true;
+  if (archived && room.id === settings.activeGroupChatId) {
+    const fallback = settings.groupChats.find(item => item.id !== room.id && !item.archived);
+    if (!fallback) throw new Error('Buat atau pulihkan ruang aktif lain sebelum mengarsipkan ruang terakhir.');
+    settings.activeGroupChatId = fallback.id;
+  }
+  room.archived = archived;
+  saveSettings(settings);
+  if (archived && settings.activeGroupChatId !== room.id) await activateGroupChat(settings.activeGroupChatId);
+  return readSettings();
+});
+ipcMain.handle('group-chat:delete', async (event, groupChatId) => {
+  if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
+  if (groupJobRunning || roomProvisionJobs.size) throw new Error('Tunggu pekerjaan Chat grup selesai sebelum menghapus ruang.');
+  const settings = readSettings();
+  const room = groupRoomById(groupChatId, settings);
+  if (!room) throw new Error('Ruang Chat grup tidak ditemukan.');
+  if (settings.groupChats.length <= 1) throw new Error('Ruang terakhir tidak dapat dihapus. Buat ruang baru terlebih dahulu.');
+  const fallback = settings.activeGroupChatId === room.id
+    ? (settings.groupChats.find(item => item.id !== room.id && !item.archived) ||
+       settings.groupChats.find(item => item.id !== room.id))
+    : null;
+  settings.groupChats = settings.groupChats.filter(item => item.id !== room.id);
+  if (fallback) settings.activeGroupChatId = fallback.id;
+  else if (settings.activeGroupChatId === room.id) settings.activeGroupChatId = settings.groupChats[0].id;
+  saveSettings(settings);
+  if (fallback || settings.activeGroupChatId !== room.id) await activateGroupChat(settings.activeGroupChatId);
+  // Deliberately do not delete or alter the Muse thread URLs/history in the accounts.
+  return { deletedGroupChatId: room.id, settings: readSettings(), museHistoryPreserved: true };
 });
 ipcMain.handle('group-chat:send', async (event, payload) => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
