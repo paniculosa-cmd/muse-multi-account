@@ -320,7 +320,7 @@ test('repeating the same prompt matches the new Muse user message, not the old o
 });
 
 test('main process shares one roomProvisionJobs queue across account and group IPC handlers', () => {
-  const declarations = mainProcessSource.match(/const\\s+roomProvisionJobs\\s*=\\s*new Map\\(\\);/g) || [];
+  const declarations = mainProcessSource.match(/const\s+roomProvisionJobs\s*=\s*new Map\(\);/g) || [];
   assert.equal(declarations.length, 1, 'one module-scoped room provisioning queue must exist');
   const declarationAt = mainProcessSource.indexOf(declarations[0]);
   for (const marker of [
