@@ -12,6 +12,8 @@ const TEAM_ROLES = [
 ];
 const teamBridgeStates = new Map();
 const groupJobs = new Map();
+// Track per-room New Chat creation promises; shared by IPC handlers and the job runner.
+const roomProvisionJobs = new Map();
 let teamBridgeScript = null;
 let groupJobRunning = false;
 let win = null;
