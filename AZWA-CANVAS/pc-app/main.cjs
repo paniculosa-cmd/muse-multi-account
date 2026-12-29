@@ -526,20 +526,16 @@ async function createMuseChatForAccount(account, groupChatId) {
   }
 }
 async function inspectGroupAccount(account, runId, groupChatId) {
-  let settings = readSettings();
-  let room = groupRoomById(groupChatId, settings);
+  const settings = readSettings();
+  const room = groupRoomById(groupChatId, settings);
   if (!room) throw new Error('Ruang grup tidak ditemukan.');
-  let view = await getTeamView(account.id);
-  await assertMuseLoggedIn(view);
+  const bridgeId = groupBridgeId(groupChatId, account.id);
+  let view = await getGroupView(groupChatId, account);
   let threadUrl = room.threads[account.id] || '';
-  if (threadUrl) {
-    if (view.webContents.getURL() !== threadUrl) view = await navigateAccountToThread(account.id, threadUrl);
-  } else if (room.fresh) {
-    throw new Error('Percakapan Muse untuk ruang ini belum berhasil dibuat. Periksa status New Chat pada AZWA lalu coba lagi.');
-  } else {
-    threadUrl = view.webContents.getURL();
-    room = saveGroupThread(groupChatId, account.id, threadUrl);
-  }
+  if (!threadUrl) throw new Error('Percakapan Muse khusus ruang grup ini belum tersedia. Buat ulang ruang atau coba provisioning.');
+  if (view.webContents.getURL() !== threadUrl) view = await navigateGroupToThread(groupChatId, account, threadUrl);
+  await assertMuseLoggedIn(view);
+  await installTeamBridge(bridgeId, view);
 
   const email = await readVisibleMuseEmail(view);
   const review = runId + '-' + account.id + '-' + crypto.randomBytes(6).toString('hex');
