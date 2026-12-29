@@ -457,7 +457,7 @@ async function createMuseChatForAccount(account, groupChatId) {
     let prepared = null;
     let mainChatNavigationClicked = false;
     for (let attempt = 0; attempt < 30; attempt++) {
-      prepared = await callTeamMuse(account.id, view, { op: 'newChatPrepare' });
+      prepared = await callTeamMuse(bridgeId, view, { op: 'newChatPrepare' });
       if (prepared?.state === 'ready') break;
       if (prepared?.state === 'navigate-main') {
         if (!mainChatNavigationClicked) {
