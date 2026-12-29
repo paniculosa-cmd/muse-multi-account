@@ -99,6 +99,7 @@ function clean(value) {
       createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
       fresh: item.fresh === true,
       archived: item.archived === true,
+      threadMode: item.threadMode === 'isolated' ? 'isolated' : 'legacy',
       threads
     });
   }
@@ -364,6 +365,7 @@ function saveGroupThread(groupChatId, accountId, url) {
   if (!room) throw new Error('Ruang grup tidak ditemukan.');
   if (!settings.accounts.some(account => account.id === accountId)) throw new Error('Akun tidak terdaftar.');
   room.threads[accountId] = new URL(url).href;
+  room.threadMode = 'isolated';
   saveSettings(settings);
   return room;
 }
@@ -613,6 +615,13 @@ async function provisionGroupChatThreads(groupChatId) {
   let room = groupRoomById(groupChatId, settings);
   if (!room) return;
   const accounts = settings.accounts;
+  if (room.threadMode !== 'isolated') {
+    // Legacy room URLs pointed into the visible account workspace. Keep Muse history
+    // untouched, but unlink those URLs so this room receives its own private threads.
+    room.threads = {};
+    room.threadMode = 'isolated';
+    saveSettings(settings);
+  }
   roomEvent(groupChatId, { kind: 'provision-started', total: accounts.length });
   // New Chat clicks require a real, focused WebContentsView. Provision sequentially so
   // account views never compete for the one visible/native-input surface.
@@ -649,17 +658,11 @@ async function activateGroupChat(groupChatId) {
   if (!room) throw new Error('Ruang grup tidak ditemukan.');
   settings.activeGroupChatId = groupChatId;
   saveSettings(settings);
-  const results = await Promise.all(settings.accounts.map(async account => {
-    const url = room.threads[account.id];
-    if (!url) return { accountId: account.id, status: 'not-created' };
-    try {
-      const current = views.get(account.id);
-      if (!current) return { accountId: account.id, status: 'saved' };
-      if (current.webContents.getURL() !== url) await navigateAccountToThread(account.id, url);
-      return { accountId: account.id, status: 'restored' };
-    } catch (error) {
-      return { accountId: account.id, status: 'failed', reason: String(error.message || error) };
-    }
+  // Selecting a group only changes AZWA's room pointer. It never navigates any
+  // account's visible Muse workspace.
+  const results = settings.accounts.map(account => ({
+    accountId: account.id,
+    status: room.threads[account.id] ? 'group-thread-saved' : 'not-created'
   }));
   return { groupChatId, results };
 }
@@ -978,9 +981,7 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.on('resize', () => {
     if (activeId !== null) views.get(activeId)?.setBounds(bounds);
-    for (const view of groupViews.values()) {
-      if (view.isVisible()) view.setBounds(bounds);
-    }
+    for (const view of groupViews.values()) view.setBounds(bounds);
   });
   win.on('closed', () => {
     for (const view of views.values()) {
@@ -1010,6 +1011,7 @@ ipcMain.handle('group-chat:create', async event => {
     title: 'Chat baru ' + (settings.groupChats.length + 1),
     createdAt: Date.now(),
     fresh: true,
+    threadMode: 'isolated',
     threads: {}
   };
   settings.groupChats.unshift(room);
@@ -1057,8 +1059,14 @@ ipcMain.handle('group-chat:delete', async (event, groupChatId) => {
   if (fallback) settings.activeGroupChatId = fallback.id;
   else if (settings.activeGroupChatId === room.id) settings.activeGroupChatId = settings.groupChats[0].id;
   saveSettings(settings);
+  for (const [key, view] of groupViews.entries()) {
+    if (key.startsWith(room.id + "::")) {
+      if (!view.webContents.isDestroyed()) view.webContents.close();
+      groupViews.delete(key);
+    }
+  }
   if (fallback || settings.activeGroupChatId !== room.id) await activateGroupChat(settings.activeGroupChatId);
-  // Deliberately do not delete or alter the Muse thread URLs/history in the accounts.
+  // Deleting the AZWA room leaves every Muse account workspace and its history untouched.
   return { deletedGroupChatId: room.id, settings: readSettings(), museHistoryPreserved: true };
 });
 ipcMain.handle('group-chat:send', async (event, payload) => {
@@ -1220,17 +1228,7 @@ ipcMain.handle('muse:open-account', async (event, id) => {
   const view = createView(id);
   const settings = readSettings();
   const room = groupRoomById(settings.activeGroupChatId, settings);
-  let savedThread = room?.threads?.[id];
-  if (!savedThread && room && !room.fresh) {
-    await waitForMusePage(view);
-    if (trustedMuseView(view)) {
-      savedThread = view.webContents.getURL();
-      if (validMuseUrl(savedThread)) saveGroupThread(room.id, id, savedThread);
-    }
-  }
-  if (savedThread && validMuseUrl(savedThread) && view.webContents.getURL() !== savedThread) {
-    await navigateAccountToThread(id, savedThread);
-  }
+  // Account columns always open their own workspace; group URLs live only in groupViews.
   view.setBounds(bounds);
   view.setVisible(true);
   activeId = id;
@@ -1240,7 +1238,7 @@ ipcMain.handle('muse:open-account', async (event, id) => {
   const partition = legacySlot
     ? 'azwa-muse-account-' + legacySlot[1]
     : 'azwa-canvas-' + id;
-  return { id, partition, groupChatId: room?.id || null, threadRestored: !!savedThread };
+  return { id, partition, groupChatId: room?.id || null, threadRestored: false };
 });
 ipcMain.handle('muse:hide', async event => {
   if (!win || event.sender !== win.webContents) return false;
