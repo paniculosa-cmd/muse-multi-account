@@ -1180,6 +1180,17 @@
     if (!job || req.id !== job.id) return "lost";
     job.touched = Date.now();
     const e = job.editor;
+    if (req.op === "markSent") {
+      // This acknowledgement follows a native Electron mouse event. Handle it
+      // before unchanged(): a successful send intentionally clears the composer
+      // and inserts a new user message, so the pre-send baseline has changed.
+      if (!job.readyToClick) return "lost";
+      if (Date.now() - job.readyToClick.at > 5000) return "uncertain";
+      if (!sameContext(job, e?.isConnected ? e : composer())) return "uncertain";
+      job.clicked = true;
+      job.touched = Date.now();
+      return "clicked";
+    }
     if (req.op === "verify") {
       if (!job.clicked) return "invalid";
       const ctxEditor = e?.isConnected ? e : composer();
@@ -1333,14 +1344,6 @@
       job.readyToClick = { button, x, y, at: Date.now() };
       remember(e, job.text, job.batch, job.files);
       return { state: "ready", x: Math.round(x), y: Math.round(y) };
-    }
-    if (req.op === "markSent") {
-      if (!job || req.id !== job.id || !job.readyToClick) return "lost";
-      if (Date.now() - job.readyToClick.at > 5000) return "uncertain";
-      if (!sameContext(job, e?.isConnected ? e : composer())) return "uncertain";
-      job.clicked = true;
-      job.touched = Date.now();
-      return "clicked";
     }
     return "invalid";
   }
