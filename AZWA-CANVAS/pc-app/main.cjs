@@ -912,8 +912,12 @@ ipcMain.handle('muse:session-stats', () => getSessionStats());
 ipcMain.handle('group-chat:create', async event => {
   if (!win || event.sender !== win.webContents) throw new Error('Permintaan tidak sah.');
   if (groupJobRunning || roomProvisionJobs.size) throw new Error('Selesaikan pekerjaan ruang aktif sebelum membuat Chat baru.');
-  const settings = readSettings();
+  let settings = readSettings();
   if (settings.groupChats.length >= 50) throw new Error('Batas 50 ruang Chat grup sudah tercapai.');
+  // Preserve the current Muse conversations as the default room mapping before
+  // provisioning any new-chat threads for the new AZWA room.
+  captureActiveMuseThreads();
+  settings = readSettings();
   const id = 'group-' + crypto.randomBytes(10).toString('hex');
   const room = {
     id,
