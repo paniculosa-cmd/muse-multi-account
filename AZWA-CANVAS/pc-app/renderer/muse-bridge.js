@@ -128,6 +128,14 @@
       ids: new Set(allUsers.map(messageKey).filter(Boolean)),
       nodes: new Set(all(document, userSelector + "," + genericMessageSelector)),
       nodeTexts: new Map(all(document, userSelector + "," + genericMessageSelector).map(node => [node, messageBodyText(node)])),
+      messageTextCounts: (() => {
+        const counts = new Map();
+        for (const node of all(document, userSelector + "," + genericMessageSelector)) {
+          const value = messageBodyText(node);
+          if (value) counts.set(value, (counts.get(value) || 0) + 1);
+        }
+        return counts;
+      })(),
       count: users.length,
     };
   }
@@ -179,20 +187,23 @@
   }
   function matchingUserMessage(a, text) {
     const target = norm(text);
-    const explicit = all(document, userSelector).filter(visible);
-    const lastExplicit = explicit.at(-1);
-    if (lastExplicit && messageBodyText(lastExplicit) === target &&
-        (lastExplicit !== a.user || norm(a.oldText) !== target)) return lastExplicit;
-    const generic = all(document, genericMessageSelector).filter(node => {
-      if (!visible(node) || messageBodyText(node) !== target) return false;
-      const previousText = a.nodeTexts?.get(node);
-      return !a.nodes?.has(node) || previousText !== target;
-    });
-    if (!generic.length) return null;
-    return generic.sort((left, right) => {
+    const nodes = all(document, userSelector + "," + genericMessageSelector).filter(
+      node => visible(node) && messageBodyText(node) === target
+    );
+    const beforeCount = a.messageTextCounts?.get(target) || 0;
+    if (nodes.length <= beforeCount) return null;
+    const added = nodes.slice(beforeCount);
+    const explicit = all(document, userSelector).filter(node =>
+      visible(node) && messageBodyText(node) === target
+    );
+    const latestExplicit = explicit.at(-1);
+    if (latestExplicit && (!a.nodes?.has(latestExplicit) || a.nodeTexts?.get(latestExplicit) !== target)) {
+      if (all(document, userSelector).filter(visible).length > a.count) return latestExplicit;
+    }
+    return added.sort((left, right) => {
       const l = left.getBoundingClientRect(), r = right.getBoundingClientRect();
       return (l.width * l.height) - (r.width * r.height);
-    })[0];
+    })[0] || null;
   }
   function matchingAssistantReply(user, prompt) {
     if (!user) return null;
