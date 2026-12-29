@@ -47,11 +47,15 @@
   const buttons = (root) => all(root, "button,[role=button]").filter(visible);
   const last = (sel) => all(document, sel).filter(visible).at(-1);
   const userSelector =
-    '[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
+    '[data-message-item][data-message-role="user"],[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
   const assistantSelector =
-    '[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
+    '[data-message-item][data-message-role="assistant"],[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
   const genericMessageSelector =
-    '[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
+    '[data-message-item],[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
+  const museStopSelector =
+    '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"]';
+  const museSendSelector =
+    'button[aria-label="Send"],[role="button"][aria-label="Send"],button[data-testid="hatch-composer-send-button"],[role="button"][data-testid="hatch-composer-send-button"]';
   const content =
     userSelector +
     "," +
@@ -205,15 +209,22 @@
       return (l.width * l.height) - (r.width * r.height);
     })[0] || null;
   }
-  function matchingAssistantReply(user, prompt) {
-    if (!user) return null;
-    const explicit = all(document, assistantSelector).filter(node =>
+  function matchingAssistantReplies(user, prompt) {
+    if (!user) return [];
+    const laterUsers = all(document, userSelector).filter(node =>
       visible(node) && !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
     );
-    if (explicit.length) return explicit.at(-1);
+    const nextUser = laterUsers[0] || null;
+    const betweenPromptAndNextUser = node => {
+      if (!visible(node) || !(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      if (nextUser && !(node.compareDocumentPosition(nextUser) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      return true;
+    };
+    const explicit = all(document, assistantSelector).filter(betweenPromptAndNextUser);
+    if (explicit.length) return explicit;
+
     const generic = all(document, genericMessageSelector).filter(node => {
-      if (!visible(node)) return false;
-      if (!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+      if (!betweenPromptAndNextUser(node)) return false;
       const value = messageBodyText(node);
       if (!value || value === norm(prompt)) return false;
       const role = [
@@ -226,8 +237,16 @@
       if (/user|human|anda|you/.test(role)) return false;
       return true;
     });
-    if (!generic.length) return null;
-    return generic.at(-1);
+    // Prefer outer message cards rather than nested prose/markdown containers,
+    // which would duplicate text if both match the generic fallback.
+    return generic.filter(node => !generic.some(other => other !== node && other.contains?.(node)));
+  }
+  function assistantMessageText(node) {
+    if (!node) return "";
+    const prose = all(node, ".prose").filter(visible);
+    const top = prose.filter(item => !prose.some(other => other !== item && other.contains?.(item)));
+    const body = top.map(item => norm(item.innerText || item.textContent)).filter(Boolean).join("\n\n");
+    return clean(body || messageBodyText(node));
   }
   function newMessage(a, text, files = null) {
     const ctxEditor = a.editor?.isConnected ? a.editor : composer();
@@ -311,6 +330,7 @@
         element.parentElement?.innerText
       ].join(" ");
       let value = 0;
+      if (element.matches('textarea[aria-label="Message"]')) value += 30;
       if (/message|chat|ask|prompt|composer|type|write|tanya|pesan|kirim/i.test(hint)) value += 5;
       if (/composer|message-input|chat-input|prompt-input|textbox/i.test(hint)) value += 4;
       if (element.matches('[role="textbox"],[contenteditable="true"],[contenteditable="plaintext-only"],.ProseMirror,[data-lexical-editor="true"]')) value += 2;
@@ -346,21 +366,68 @@
     return e.parentElement?.parentElement || e.parentElement;
   }
   function sendControl(e) {
-    const candidates = buttons(scope(e)).filter(
-      (b) =>
-        wordSend.test(title(b)) ||
-        /^(send-button|send-message|composer-send|composer-send-button|send-message-button)$/.test(
-          b.dataset.testid,
-        ),
+    const isSend = button => {
+      const label = title(button).trim();
+      const testid = String(button.dataset?.testid || "").toLowerCase();
+      const aria = String(button.getAttribute?.("aria-label") || "").trim();
+      return wordSend.test(label) ||
+        /^send$/i.test(aria) ||
+        /^(send-button|send-message|composer-send|composer-send-button|send-message-button|hatch-composer-send-button)$/.test(testid);
+    };
+    const localRoot = scope(e);
+    const localCandidates = buttons(localRoot).filter(isSend);
+    if (localCandidates.length === 1) return localCandidates[0];
+    if (localCandidates.length > 1) {
+      const exact = localCandidates.filter(button =>
+        /^send$/i.test(String(button.getAttribute?.("aria-label") || "").trim()) ||
+        /hatch-composer-send-button/i.test(String(button.dataset?.testid || ""))
+      );
+      if (exact.length === 1) return exact[0];
+      return null;
+    }
+
+    // Muse's current web UI exposes the send action as
+    // button[aria-label="Send"]. It is not always inside the textarea's
+    // immediate form/parent, so perform a page-level lookup as well.
+    const globalCandidates = buttons(document).filter(isSend);
+    const composerRoot = e.closest(
+      'form,[data-testid*="composer" i],[data-testid*="hatch-composer" i],[data-composer]'
     );
-    if (candidates.length === 1) return candidates[0];
-    const submit = all(scope(e), "button[type=submit],[role=button][type=submit]").filter(visible);
-    return candidates.length === 0 &&
-      submit.length === 1 &&
-      !title(submit[0]) &&
-      e.closest("form")
-      ? submit[0]
-      : null;
+    const sameComposer = composerRoot
+      ? globalCandidates.filter(button => button.closest(
+          'form,[data-testid*="composer" i],[data-testid*="hatch-composer" i],[data-composer]'
+        ) === composerRoot)
+      : [];
+    if (sameComposer.length === 1) return sameComposer[0];
+    if (sameComposer.length > 1) return null;
+
+    const editorMain = e.closest("main,[role=main]");
+    const sameMain = editorMain
+      ? globalCandidates.filter(button => button.closest("main,[role=main]") === editorMain)
+      : [];
+    if (sameMain.length === 1) return sameMain[0];
+    if (sameMain.length > 1) {
+      const exact = sameMain.filter(button =>
+        /^send$/i.test(String(button.getAttribute?.("aria-label") || "").trim()) ||
+        /hatch-composer-send-button/i.test(String(button.dataset?.testid || ""))
+      );
+      if (exact.length === 1) return exact[0];
+      return null;
+    }
+    if (globalCandidates.length === 1) return globalCandidates[0];
+    if (globalCandidates.length > 1) return null;
+
+    // Last resort: a submit button associated with the editor's own form,
+    // or the only visible submit button in the same main chat region.
+    const submits = all(document, 'button[type="submit"],[role="button"][type="submit"]').filter(visible);
+    const form = e.closest("form");
+    const sameForm = form ? submits.filter(button => button.closest("form") === form) : [];
+    if (sameForm.length === 1) return sameForm[0];
+    if (sameForm.length > 1) return null;
+    const sameMainSubmits = editorMain
+      ? submits.filter(button => button.closest("main,[role=main]") === editorMain)
+      : [];
+    return sameMainSubmits.length === 1 ? sameMainSubmits[0] : null;
   }
   // A key or button is only an intention. Never export its draft.
   function remember(e, text, batch = "", files = []) {
@@ -998,6 +1065,18 @@
         page: document.readyState !== "loading",
         composer: !!editor,
         send: !!(editor && sendControl(editor)),
+        sendCandidates: buttons(document).filter(button => {
+          const label = title(button).trim();
+          const testid = String(button.dataset?.testid || "");
+          return wordSend.test(label) || /^send$/i.test(button.getAttribute?.("aria-label") || "") ||
+            /send|hatch-composer/i.test(testid);
+        }).slice(0, 12).map(button => ({
+          tag: button.tagName,
+          label: String(button.getAttribute?.("aria-label") || button.title || button.innerText || "").slice(0, 80),
+          testid: String(button.dataset?.testid || "").slice(0, 80),
+          disabled: !!button.disabled || button.getAttribute?.("aria-disabled") === "true",
+          type: String(button.getAttribute?.("type") || "")
+        })),
         task: !!(last(userSelector) || last(assistantSelector) || last(genericMessageSelector)),
         files: !!(editor && scope(editor).querySelector("input[type=file]")),
         candidateCount: candidates.length,
@@ -1012,9 +1091,10 @@
       }
       const user = matchingUserMessage(job, job.text) || last(userSelector);
       if (!user) return { state: "waiting", response: "" };
-      const latest = matchingAssistantReply(user, job.text);
-      const response = clean(messageBodyText(latest)).slice(0, 12000);
+      const replies = matchingAssistantReplies(user, job.text);
+      const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
       const busy =
+        !!last(museStopSelector) ||
         !!last('[data-status=streaming],[data-status=working],[data-testid="stop-button"],[data-testid="stop-generating"]') ||
         buttons(document).some((b) =>
           /^(stop generating|stop response|stop working|hentikan respons|hentikan pembuatan|hentikan tugas|stop|hentikan)$/i.test(title(b))
@@ -1182,6 +1262,7 @@
         }
       }
       const button = sendControl(e);
+      if (!button) return "send-missing";
       if (!live(button)) return "wait";
       job.clicked = true;
       remember(e, job.text, job.batch, job.files);
