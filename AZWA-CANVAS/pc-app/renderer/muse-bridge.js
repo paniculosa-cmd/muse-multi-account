@@ -47,13 +47,13 @@
   const buttons = (root) => all(root, "button,[role=button]").filter(visible);
   const last = (sel) => all(document, sel).filter(visible).at(-1);
   const userSelector =
-    '[data-message-item][data-message-role="user"],[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
+    '[data-message-item="true"][data-message-role="user"],[data-message-item][data-message-role="user"],[data-message-id][data-message-role="user"],[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
   const assistantSelector =
-    '[data-message-item][data-message-role="assistant"],[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
+    '[data-message-item="true"][data-message-role="assistant"],[data-message-item][data-message-role="assistant"],[data-message-id][data-message-role="assistant"],[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
   const genericMessageSelector =
-    '[data-message-item],[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
+    '[data-message-item="true"],[data-message-item],[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
   const museStopSelector =
-    '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"]';
+    '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"],button[aria-label*="stop" i],[role="status"]';
   const museSendSelector =
     'button[aria-label="Send"],[role="button"][aria-label="Send"],button[data-testid="hatch-composer-send-button"],[role="button"][data-testid="hatch-composer-send-button"]';
   const content =
@@ -115,9 +115,44 @@
   }
   function sameContext(before, editor) {
     const now = context(editor);
-    return ["route", "root", "account", "thread"].every(
+    // Muse replaces the pre-hydration composer and can remount <main> while
+    // loading history. DOM node identity is not chat identity: compare the
+    // logical route, account and conversation/thread instead.
+    return ["route", "account", "thread"].every(
       (k) => before[k] === now[k],
     );
+  }
+  let historyFingerprint = null;
+  let historyStableSince = 0;
+  const bridgeStartedAt = Date.now();
+  function historyReady() {
+    if (document.readyState === "loading") return false;
+    const motion = all(document, '[role="log"][data-initial-history-motion]')
+      .filter(visible);
+    if (motion.some(node => node.getAttribute("data-initial-history-motion") === "pending")) {
+      historyFingerprint = null;
+      historyStableSince = 0;
+      return false;
+    }
+    if (motion.some(node => node.getAttribute("data-initial-history-motion") === "complete")) {
+      return true;
+    }
+    const rows = all(document, '[data-message-item="true"],[data-message-id]')
+      .filter(visible);
+    const fingerprint = rows.map(node => [
+      messageKey(node),
+      node.getAttribute("data-message-role") || "",
+      messageBodyText(node)
+    ].join("|")).join("\n");
+    if (fingerprint !== historyFingerprint) {
+      historyFingerprint = fingerprint;
+      historyStableSince = Date.now();
+      return false;
+    }
+    // When Muse does not expose its explicit history-motion marker, wait for
+    // both a quiet message list and the observed initial hydration window.
+    return Date.now() - bridgeStartedAt >= 4000 &&
+      Date.now() - historyStableSince >= 1200;
   }
   function anchor(editor) {
     const allUsers = all(document, userSelector);
@@ -128,7 +163,7 @@
       editor,
       user,
       oldKey: messageKey(user),
-      oldText: norm(user?.innerText),
+      oldText: messageBodyText(user),
       ids: new Set(allUsers.map(messageKey).filter(Boolean)),
       nodes: new Set(all(document, userSelector + "," + genericMessageSelector)),
       nodeTexts: new Map(all(document, userSelector + "," + genericMessageSelector).map(node => [node, messageBodyText(node)])),
@@ -144,23 +179,33 @@
     };
   }
   function unchanged(a, editor) {
-    return (
-      a.editor === editor &&
-      sameContext(a, editor) &&
-      last(userSelector) === a.user &&
-      messageKey(a.user) === a.oldKey &&
-      norm(a.user?.innerText) === a.oldText
-    );
+    if (!editor?.isConnected || !sameContext(a, editor)) return false;
+    const users = all(document, userSelector).filter(visible);
+    if (users.length !== a.count) return false;
+    const latest = users.at(-1) || null;
+    if (!latest && !a.user) return true;
+    if (!latest || !a.user) return false;
+    const latestKey = messageKey(latest);
+    if (a.oldKey && latestKey) return latestKey === a.oldKey;
+    return messageBodyText(latest) === a.oldText;
   }
   const messageAttachmentSelector =
     'img[src^="blob:"],img[src^="data:"],video,audio,a[download],a[href^="blob:"],a[href^="data:"],[data-attachment-id],[data-testid="attachment"],[data-testid="attachment-preview"],[data-testid*="attachment" i],[data-file-name],[data-filename]';
   function messageBodyText(el) {
     if (!el) return "";
+    // Muse wraps message text in .prose. The outer row can also contain
+    // author labels, timestamps and action buttons; never compare those as
+    // part of the submitted prompt.
+    const prose = all(el, ".prose").filter(visible);
+    const top = prose.filter(item =>
+      !prose.some(other => other !== item && other.contains?.(item))
+    );
+    const text = top.map(item => norm(item.innerText || item.textContent))
+      .filter(Boolean).join("\n\n");
+    if (text) return norm(text);
     if (!el.querySelector(messageAttachmentSelector)) return norm(el.innerText);
     const clone = el.cloneNode(true);
-    clone
-      .querySelectorAll(messageAttachmentSelector)
-      .forEach((n) => n.remove());
+    clone.querySelectorAll(messageAttachmentSelector).forEach(node => node.remove());
     return norm(clone.textContent);
   }
   function hasMessageAttachment(el, files) {
@@ -191,23 +236,24 @@
   }
   function matchingUserMessage(a, text) {
     const target = norm(text);
-    const nodes = all(document, userSelector + "," + genericMessageSelector).filter(
+    const users = all(document, userSelector).filter(node => visible(node) && messageBodyText(node) === target);
+    const accepted = users.filter(node => {
+      if (node.getAttribute("aria-busy") === "true") return false;
+      const key = messageKey(node);
+      // Prefer a new row node or a newly assigned Muse message id. Muse can
+      // change an optimistic id once after accepting the prompt.
+      return !a.nodes?.has(node) || (!!key && !a.ids?.has(key));
+    });
+    if (accepted.length) return accepted.at(-1);
+
+    const currentCount = all(document, userSelector).filter(visible).length;
+    if (currentCount <= a.count) return null;
+    // Fallback for a Muse build which has no message-id and remounts the row.
+    const baseline = a.messageTextCounts?.get(target) || 0;
+    const rows = all(document, userSelector + "," + genericMessageSelector).filter(
       node => visible(node) && messageBodyText(node) === target
     );
-    const beforeCount = a.messageTextCounts?.get(target) || 0;
-    if (nodes.length <= beforeCount) return null;
-    const added = nodes.slice(beforeCount);
-    const explicit = all(document, userSelector).filter(node =>
-      visible(node) && messageBodyText(node) === target
-    );
-    const latestExplicit = explicit.at(-1);
-    if (latestExplicit && (!a.nodes?.has(latestExplicit) || a.nodeTexts?.get(latestExplicit) !== target)) {
-      if (all(document, userSelector).filter(visible).length > a.count) return latestExplicit;
-    }
-    return added.sort((left, right) => {
-      const l = left.getBoundingClientRect(), r = right.getBoundingClientRect();
-      return (l.width * l.height) - (r.width * r.height);
-    })[0] || null;
+    return rows.length > baseline ? rows.at(-1) : null;
   }
   function matchingAssistantReplies(user, prompt) {
     if (!user) return [];
@@ -259,6 +305,7 @@
   }
   function inspect(req) {
     pruneJob(true);
+    if (!historyReady()) return "wait";
     if (req?.idle === true && job && !job.clicked) releaseJob(true);
     if (job) return "busy";
     reviewed = null;
@@ -330,7 +377,9 @@
         element.parentElement?.innerText
       ].join(" ");
       let value = 0;
-      if (element.matches('textarea[aria-label="Message"]')) value += 30;
+      if (element.matches('textarea[placeholder="Message"]')) value += 60;
+      if (element.matches('textarea[data-hatch-composer-prehydration-input="true"]')) value += 45;
+      if (element.matches('textarea[aria-label="Message"]')) value += 35;
       if (/message|chat|ask|prompt|composer|type|write|tanya|pesan|kirim/i.test(hint)) value += 5;
       if (/composer|message-input|chat-input|prompt-input|textbox/i.test(hint)) value += 4;
       if (element.matches('[role="textbox"],[contenteditable="true"],[contenteditable="plaintext-only"],.ProseMirror,[data-lexical-editor="true"]')) value += 2;
@@ -1063,6 +1112,9 @@
         }));
       return {
         page: document.readyState !== "loading",
+        historyReady: historyReady(),
+        historyMotion: all(document, '[role="log"][data-initial-history-motion]')
+          .filter(visible).map(node => node.getAttribute("data-initial-history-motion")),
         composer: !!editor,
         send: !!(editor && sendControl(editor)),
         sendCandidates: buttons(document).filter(button => {
@@ -1264,9 +1316,27 @@
       const button = sendControl(e);
       if (!button) return "send-missing";
       if (!live(button)) return "wait";
-      job.clicked = true;
+      // Do not call HTMLElement.click() from page JavaScript: it creates an
+      // untrusted click. Return a viewport point so Electron can synthesize a
+      // native mouse event and Muse receives the same trusted interaction as
+      // a real user click.
+      button.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const rect = button.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const y = rect.top + rect.height / 2;
+      if (!Number.isFinite(x) || !Number.isFinite(y) ||
+          x < 0 || y < 0 || x > innerWidth || y > innerHeight ||
+          rect.width <= 0 || rect.height <= 0) return "wait";
+      job.readyToClick = { button, x, y, at: Date.now() };
       remember(e, job.text, job.batch, job.files);
-      button.click();
+      return { state: "ready", x: Math.round(x), y: Math.round(y) };
+    }
+    if (req.op === "markSent") {
+      if (!job || req.id !== job.id || !job.readyToClick) return "lost";
+      if (Date.now() - job.readyToClick.at > 5000) return "uncertain";
+      if (!sameContext(job, e?.isConnected ? e : composer())) return "uncertain";
+      job.clicked = true;
+      job.touched = Date.now();
       return "clicked";
     }
     return "invalid";
