@@ -127,16 +127,14 @@
   const bridgeStartedAt = Date.now();
   function historyReady() {
     if (document.readyState === "loading") return false;
-    const motion = all(document, '[role="log"][data-initial-history-motion]')
-      .filter(visible);
-    if (motion.some(node => node.getAttribute("data-initial-history-motion") === "pending")) {
+    const motion = all(document, '[role="log"][data-initial-history-motion]');
+    const latestMotion = motion.at(-1)?.getAttribute("data-initial-history-motion") || "";
+    if (latestMotion === "pending") {
       historyFingerprint = null;
       historyStableSince = 0;
       return false;
     }
-    if (motion.some(node => node.getAttribute("data-initial-history-motion") === "complete")) {
-      return true;
-    }
+    if (latestMotion === "complete") return true;
     const rows = all(document, '[data-message-item="true"],[data-message-id]')
       .filter(visible);
     const fingerprint = rows.map(node => [
