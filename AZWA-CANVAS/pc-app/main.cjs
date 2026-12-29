@@ -279,7 +279,7 @@ async function readVisibleMuseEmail(view) {
     '      for (const key of ["aria-label","title","alt"]) { const value=node.getAttribute?.(key); if(value) values.push(value); }',
     '    }',
     '  }',
-    '  const matches = values.join(" ").match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}/ig) || [];',
+    '  const matches = values.join(" ").match(/[A-Z0-9._%+-]+@(?:[A-Z0-9.-]+\\.[A-Z]{2,}|gmail|yahoo|outlook|hotmail)/ig) || [];',
     '  return matches.length ? matches[0].toLowerCase() : "";',
     '})()'
   ].join('\n');
