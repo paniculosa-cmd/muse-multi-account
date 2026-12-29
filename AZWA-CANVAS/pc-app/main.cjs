@@ -30,6 +30,8 @@ function defaults() {
     theme: 'dark',
     autoTokenRefresh: true,
     groupName: 'Chat grup',
+    groupChats: [{ id: 'group-main', title: 'Chat grup', createdAt: Date.now(), fresh: false, threads: {} }],
+    activeGroupChatId: 'group-main',
     accounts: [
       { id: 'account-01', name: 'Panic', nameMode: 'manual', teamRole: TEAM_ROLES[0] },
       { id: 'account-02', name: 'Kero', nameMode: 'manual', teamRole: TEAM_ROLES[1] }
@@ -61,12 +63,49 @@ function clean(value) {
       : (TEAM_ROLES[accounts.length] || 'Anggota Tim');
     accounts.push({ id, name, nameMode, teamRole });
   }
+  const finalAccounts = accounts.length ? accounts : base.accounts;
+  const accountIds = new Set(finalAccounts.map(item => item.id));
+  const rawGroups = Array.isArray(value?.groupChats) && value.groupChats.length
+    ? value.groupChats : [{ id: 'group-main', title: value?.groupName || 'Chat grup', fresh: false, threads: {} }];
+  const groupIds = new Set();
+  const groupChats = [];
+  for (let i = 0; i < rawGroups.length && groupChats.length < 50; i++) {
+    const item = rawGroups[i];
+    if (!item || typeof item !== 'object') continue;
+    const id = cleanId(item.id, 'group-' + String(i + 1).padStart(2, '0'));
+    if (groupIds.has(id) || !id.startsWith('group-')) continue;
+    groupIds.add(id);
+    const threads = {};
+    if (item.threads && typeof item.threads === 'object' && !Array.isArray(item.threads)) {
+      for (const [accountId, rawUrl] of Object.entries(item.threads)) {
+        if (!accountIds.has(accountId) || typeof rawUrl !== 'string' || rawUrl.length > 2048) continue;
+        try {
+          const parsed = new URL(rawUrl);
+          if (parsed.protocol === 'https:' && ['muse.ai','www.muse.ai'].includes(parsed.hostname)) {
+            threads[accountId] = parsed.href;
+          }
+        } catch {}
+      }
+    }
+    groupChats.push({
+      id,
+      title: typeof item.title === 'string' ? (item.title.trim().slice(0, 60) || 'Chat baru') : 'Chat baru',
+      createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+      fresh: item.fresh === true,
+      threads
+    });
+  }
+  if (!groupChats.length) groupChats.push(...base.groupChats);
+  const activeGroupChatId = groupChats.some(item => item.id === value?.activeGroupChatId)
+    ? value.activeGroupChatId : groupChats[0].id;
   return {
     owner: typeof value?.owner === 'string' ? (value.owner.trim().slice(0, 40) || 'Admin') : 'Admin',
     theme: value?.theme === 'light' ? 'light' : 'dark',
     autoTokenRefresh: value?.autoTokenRefresh !== false,
     groupName: typeof value?.groupName === 'string' ? (value.groupName.trim().slice(0, 60) || 'Chat grup') : 'Chat grup',
-    accounts: accounts.length ? accounts : base.accounts
+    groupChats,
+    activeGroupChatId,
+    accounts: finalAccounts
   };
 }
 function settingsFile() {
