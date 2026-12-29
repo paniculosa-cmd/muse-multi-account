@@ -669,7 +669,10 @@ async function sendGroupMessageToAccount(job, target) {
   let verifyStarted = Date.now();
   for (let attempt = 0; attempt < 40; attempt++) {
     result = await callTeamMuse(target.accountId, view, { op: 'verify', id: deliveryId });
-    if (result === 'confirmed') { verified = true; break; }
+    if (result === 'confirmed' || result === 'confirmed-reply-fallback') {
+      verified = true;
+      break;
+    }
     if (result === 'wait') { await delay(750); continue; }
     throw new Error(result === 'uncertain'
       ? 'Pesan mungkin terkirim tetapi konteks Muse berubah. Periksa chat akun ini; AZWA tidak akan mengirim ulang otomatis.'
