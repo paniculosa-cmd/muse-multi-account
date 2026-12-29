@@ -457,10 +457,7 @@ async function inspectGroupAccount(account, runId, groupChatId) {
   if (threadUrl) {
     if (view.webContents.getURL() !== threadUrl) view = await navigateAccountToThread(account.id, threadUrl);
   } else if (room.fresh) {
-    const created = await createMuseChatForAccount(account);
-    threadUrl = created.url;
-    room = saveGroupThread(groupChatId, account.id, threadUrl);
-    view = await getTeamView(account.id);
+    throw new Error('Percakapan Muse untuk ruang ini belum berhasil dibuat. Periksa status New Chat pada AZWA lalu coba lagi.');
   } else {
     threadUrl = view.webContents.getURL();
     room = saveGroupThread(groupChatId, account.id, threadUrl);
@@ -742,9 +739,7 @@ async function runGroupChatJob(job) {
     groupEvent(job.id, { kind: 'job-started', total: accounts.length, prompt: job.prompt });
     const checked = await Promise.all(accounts.map(async account => {
       try {
-        const provision = roomProvisionJobs.get(job.groupChatId);
-      if (provision) await provision;
-      const target = await inspectGroupAccount(account, job.id, job.groupChatId);
+        const target = await inspectGroupAccount(account, job.id, job.groupChatId);
         return { ok: true, account, target };
       } catch (error) {
         return { ok: false, account, reason: String(error.message || error) };
@@ -929,7 +924,6 @@ ipcMain.handle('group-chat:create', async event => {
   settings.groupChats.unshift(room);
   settings.activeGroupChatId = id;
   saveSettings(settings);
-  roomEvent(id, { kind: 'provision-started', total: settings.accounts.length });
   const provision = provisionGroupChatThreads(id).finally(() => roomProvisionJobs.delete(id));
   roomProvisionJobs.set(id, provision);
   return { room, provisioning: true };
