@@ -2,6 +2,13 @@ name: Build AZWA CANVAS PC Portable
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+      - azwa-canvas/development
+    paths:
+      - 'AZWA-CANVAS/pc-app/**'
+      - '.github/workflows/build-azwa-canvas-pc.yml'
 
 permissions:
   contents: read
@@ -19,8 +26,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: AZWA-CANVAS/pc-app/package.json
 
       - name: Install dependencies
         working-directory: AZWA-CANVAS/pc-app
@@ -33,6 +38,16 @@ jobs:
           node --check main.cjs
           node --check preload.cjs
           node --check renderer/renderer.js
+          node --check renderer/muse-bridge.js
+          node --check tests/muse-group-chat.test.cjs
+
+      - name: Install Chromium for Muse regression tests
+        working-directory: AZWA-CANVAS/pc-app
+        run: npx playwright-core install chromium
+
+      - name: Run Muse group chat regression tests
+        working-directory: AZWA-CANVAS/pc-app
+        run: npm run test:muse
 
       - name: Build portable Windows executable
         working-directory: AZWA-CANVAS/pc-app
