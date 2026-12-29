@@ -15,6 +15,18 @@ const mainProcessSource = fs.readFileSync(
   path.join(__dirname, '../main.cjs'),
   'utf8',
 );
+const rendererSource = fs.readFileSync(
+  path.join(__dirname, '../renderer/renderer.js'),
+  'utf8',
+);
+const preloadSource = fs.readFileSync(
+  path.join(__dirname, '../preload.cjs'),
+  'utf8',
+);
+const htmlSource = fs.readFileSync(
+  path.join(__dirname, '../renderer/index.html'),
+  'utf8',
+);
 
 let browser;
 
@@ -356,4 +368,19 @@ test('main process shares one roomProvisionJobs queue across account and group I
     assert.ok(handlerAt > declarationAt, marker + ' must share the declared queue');
     assert.ok(handlerAt >= 0, marker + ' must exist');
   }
+});
+
+test('group-room archive, restore and delete actions are persisted without deleting Muse history', () => {
+  assert.match(mainProcessSource, /archived:\\s*item\\.archived === true/);
+  assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:archive'"));
+  assert.ok(mainProcessSource.includes("ipcMain.handle('group-chat:delete'"));
+  assert.ok(mainProcessSource.includes('Deliberately do not delete or alter the Muse thread URLs/history'));
+  assert.ok(preloadSource.includes('archiveGroupChat:'));
+  assert.ok(preloadSource.includes('deleteGroupChat:'));
+  assert.ok(rendererSource.includes('async function archiveGroupRoom'));
+  assert.ok(rendererSource.includes('async function restoreGroupRoom'));
+  assert.ok(rendererSource.includes('async function deleteGroupRoom'));
+  assert.ok(rendererSource.includes("$('toggleArchivedRooms').onclick"));
+  assert.ok(htmlSource.includes('id="toggleArchivedRooms"'));
+  assert.ok(rendererSource.includes('localStorage.removeItem(groupMessagesKey(roomId))'));
 });
