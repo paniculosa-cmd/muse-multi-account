@@ -532,7 +532,18 @@ function handleGroupRoomEvent(event) {
     roomProvisionStatus.set(roomId, status);
     if (roomId === activeGroupChatId) {
       if (event.status === 'ready') $('groupStatus').textContent = (event.displayName || 'Akun') + ' siap';
-      else if (event.status === 'skipped') $('groupStatus').textContent = (event.displayName || 'Akun') + ' belum siap';
+      else if (event.status === 'skipped') {
+        $('groupStatus').textContent = (event.displayName || 'Akun') + ' belum siap';
+        appendGroupMessageToRoom(roomId, {
+          kind: 'system',
+          text: (event.displayName || 'Akun Muse') + ' belum dibuatkan chat baru: ' + (event.reason || 'workspace belum siap.')
+        });
+      }
+    } else if (event.status === 'skipped') {
+      appendGroupMessageToRoom(roomId, {
+        kind: 'system',
+        text: (event.displayName || 'Akun Muse') + ' belum dibuatkan chat baru: ' + (event.reason || 'workspace belum siap.')
+      });
     }
   } else if (event.kind === 'provision-completed') {
     roomProvisionStatus.set(roomId, { running: false, total: state.accounts.length, done: state.accounts.length });
