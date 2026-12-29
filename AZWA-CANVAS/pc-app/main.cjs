@@ -339,8 +339,28 @@ function resolveGroupDisplayName(account, email) {
   if (account.nameMode !== 'auto' && account.name) return account.name;
   return emailDisplayName(email) || account.name || 'Akun Muse';
 }
-async function inspectGroupAccount(account, runId) {
-  const view = await getTeamView(account.id);
+function groupRoomById(id, settings = readSettings()) {
+  return settings.groupChats.find(room => room.id === id) || null;
+}
+function validMuseUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && ['muse.ai','www.muse.ai'].includes(url.hostname);
+  } catch {
+    return false;
+  }
+}
+function saveGroupThread(groupChatId, accountId, url) {
+  if (!validMuseUrl(url)) throw new Error('URL percakapan Muse tidak valid.');
+  const settings = readSettings();
+  const room = groupRoomById(groupChatId, settings);
+  if (!room) throw new Error('Ruang grup tidak ditemukan.');
+  if (!settings.accounts.some(account => account.id === accountId)) throw new Error('Akun tidak terdaftar.');
+  room.threads[accountId] = new URL(url).href;
+  saveSettings(settings);
+  return room;
+}
+async function assertMuseLoggedIn(view) {
   const loginScript = [
     '(() => {',
     '  const password = !!document.querySelector("input[type=password],input[autocomplete=one-time-code]");',
@@ -352,11 +372,89 @@ async function inspectGroupAccount(account, runId) {
     '  return { loginRequired: password || signIn };',
     '})()'
   ].join('\n');
-  const loginState = await view.webContents.executeJavaScript(loginScript, true);
-  if (loginState?.loginRequired) throw new Error('Belum login ke Muse.');
-  // Read optional profile email before minting the one-shot inspection ticket.
-  // Do not await anything between inspect(ticket) and prepare(ticket): Muse can
-  // hydrate/remount its composer during an otherwise harmless async read.
+  const result = await view.webContents.executeJavaScript(loginScript, true);
+  if (result?.loginRequired) throw new Error('Belum login ke Muse.');
+}
+async function navigateAccountToThread(accountId, url) {
+  if (!validMuseUrl(url)) throw new Error('Alamat percakapan Muse tidak valid.');
+  const view = await getTeamView(accountId);
+  const target = new URL(url).href;
+  if (view.webContents.getURL() !== target) {
+    await view.webContents.loadURL(target);
+    await waitForMusePage(view, 60000);
+    teamBridgeState(accountId).installedForUrl = '';
+    await installTeamBridge(accountId, view);
+  }
+  return view;
+}
+async function createMuseChatForAccount(account) {
+  const view = await getTeamView(account.id);
+  await assertMuseLoggedIn(view);
+  let prepared = null;
+  for (let attempt = 0; attempt < 30; attempt++) {
+    prepared = await callTeamMuse(account.id, view, { op: 'newChatPrepare' });
+    if (prepared?.state === 'ready') break;
+    if (prepared?.state === 'history-loading' || prepared?.state === 'not-ready' || prepared === 'missing') {
+      await delay(500);
+      continue;
+    }
+    if (prepared?.state === 'not-found') {
+      throw new Error('Tombol New Chat tidak ditemukan. Buka Muse di tab Chat utama dan pastikan tombol New Chat terlihat.');
+    }
+    if (prepared?.state === 'ambiguous') {
+      throw new Error('Ada lebih dari satu tombol New Chat; AZWA tidak memilih tombol secara acak.');
+    }
+    if (prepared?.state === 'draft') throw new Error('Ada draf pesan di Muse. Kirim atau hapus draf terlebih dahulu.');
+    if (prepared?.state === 'approval') throw new Error('Muse sedang menunggu persetujuan.');
+    if (prepared?.state === 'busy') throw new Error('Muse masih menghasilkan jawaban. Tunggu sampai selesai sebelum membuat ruang baru.');
+    throw new Error('Tidak bisa menyiapkan New Chat Muse (' + String(prepared?.state || prepared) + ').');
+  }
+  if (prepared?.state !== 'ready') throw new Error('Halaman Muse belum siap untuk membuat percakapan baru.');
+  const x = Math.round(prepared.x), y = Math.round(prepared.y);
+  try {
+    view.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    view.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    view.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+  } catch (error) {
+    throw new Error('Klik New Chat gagal: ' + String(error.message || error));
+  }
+  const started = Date.now();
+  while (Date.now() - started < 30000) {
+    if (!trustedMuseView(view)) {
+      await delay(300);
+      continue;
+    }
+    const state = await callTeamMuse(account.id, view, {
+      op: 'newChatState',
+      beforeUrl: prepared.beforeUrl,
+      beforeThread: prepared.beforeThread
+    });
+    if (state && typeof state === 'object' && state.state === 'ready' && validMuseUrl(state.url)) {
+      return { url: new URL(state.url).href, thread: String(state.thread || '').slice(0, 180) };
+    }
+    await delay(350);
+  }
+  throw new Error('Muse tidak mengonfirmasi percakapan baru. Riwayat lama tidak dihapus; AZWA tidak akan mengirim ke ruang yang belum terverifikasi.');
+}
+async function inspectGroupAccount(account, runId, groupChatId) {
+  let settings = readSettings();
+  let room = groupRoomById(groupChatId, settings);
+  if (!room) throw new Error('Ruang grup tidak ditemukan.');
+  let view = await getTeamView(account.id);
+  await assertMuseLoggedIn(view);
+  let threadUrl = room.threads[account.id] || '';
+  if (threadUrl) {
+    if (view.webContents.getURL() !== threadUrl) view = await navigateAccountToThread(account.id, threadUrl);
+  } else if (room.fresh) {
+    const created = await createMuseChatForAccount(account);
+    threadUrl = created.url;
+    room = saveGroupThread(groupChatId, account.id, threadUrl);
+    view = await getTeamView(account.id);
+  } else {
+    threadUrl = view.webContents.getURL();
+    room = saveGroupThread(groupChatId, account.id, threadUrl);
+  }
+
   const email = await readVisibleMuseEmail(view);
   const review = runId + '-' + account.id + '-' + crypto.randomBytes(6).toString('hex');
   for (let attempt = 0; attempt < 25; attempt++) {
@@ -377,6 +475,7 @@ async function inspectGroupAccount(account, runId) {
         email,
         account: String(result.account || '').slice(0, 100),
         thread: String(result.thread || '').slice(0, 100),
+        threadUrl: view.webContents.getURL(),
         ticket: result.ticket,
         view
       };
@@ -398,7 +497,53 @@ async function inspectGroupAccount(account, runId) {
     '. Pastikan akun berada di tab Chat utama Muse, bukan Feed, Ideas, Settings, atau jendela login.');
 }
 function groupEvent(jobId, data) {
-  if (win && !win.isDestroyed()) win.webContents.send('group-chat:event', { jobId, ...data });
+  const job = groupJobs.get(jobId);
+  if (win && !win.isDestroyed()) win.webContents.send('group-chat:event', {
+    jobId, groupChatId: job?.groupChatId || data.groupChatId || '', ...data
+  });
+}
+function roomEvent(groupChatId, data) {
+  if (win && !win.isDestroyed()) win.webContents.send('group-chat:room-event', { groupChatId, ...data });
+}
+async function provisionGroupChatThreads(groupChatId) {
+  const settings = readSettings();
+  const room = groupRoomById(groupChatId, settings);
+  if (!room) return;
+  const accounts = settings.accounts;
+  roomEvent(groupChatId, { kind: 'provision-started', total: accounts.length });
+  await Promise.all(accounts.map(async account => {
+    try {
+      const created = await createMuseChatForAccount(account);
+      saveGroupThread(groupChatId, account.id, created.url);
+      roomEvent(groupChatId, { kind: 'provision-account', accountId: account.id, displayName: account.name, status: 'ready' });
+    } catch (error) {
+      roomEvent(groupChatId, {
+        kind: 'provision-account', accountId: account.id, displayName: account.name,
+        status: 'skipped', reason: String(error.message || error)
+      });
+    }
+  }));
+  roomEvent(groupChatId, { kind: 'provision-completed', threads: groupRoomById(groupChatId)?.threads || {} });
+}
+async function activateGroupChat(groupChatId) {
+  const settings = readSettings();
+  const room = groupRoomById(groupChatId, settings);
+  if (!room) throw new Error('Ruang grup tidak ditemukan.');
+  settings.activeGroupChatId = groupChatId;
+  saveSettings(settings);
+  const results = await Promise.all(settings.accounts.map(async account => {
+    const url = room.threads[account.id];
+    if (!url) return { accountId: account.id, status: 'not-created' };
+    try {
+      const current = views.get(account.id);
+      if (!current) return { accountId: account.id, status: 'saved' };
+      if (current.webContents.getURL() !== url) await navigateAccountToThread(account.id, url);
+      return { accountId: account.id, status: 'restored' };
+    } catch (error) {
+      return { accountId: account.id, status: 'failed', reason: String(error.message || error) };
+    }
+  }));
+  return { groupChatId, results };
 }
 async function sendGroupMessageToAccount(job, target) {
   const view = target.view;
