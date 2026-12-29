@@ -4,10 +4,10 @@
 <meta name="color-scheme" content="dark light"><title>AZWA CANVAS</title><link rel="stylesheet" href="styles.css"><script defer src="renderer.js"></script></head>
 <body data-theme="dark"><div class="shell">
 <aside class="sidebar"><div class="brand"><div class="logo">A</div><div><b>AZWA CANVAS</b><small>PERSONAL AI WORKSPACE</small></div></div>
-<div class="navtitle">WORKSPACE</div><nav><button class="navlink active" data-page="dashboard">⌂　Dashboard</button><button class="navlink" data-page="accounts">▦　Accounts <span id="accountCountPill">2</span></button><button class="navlink" data-page="ai-team">▤　Ruang Komando</button><button class="navlink" data-page="monitor">◉　Monitor</button><button class="navlink" data-page="activity">◷　Activity Log</button></nav>
+<div class="navtitle">WORKSPACE</div><nav><button class="navlink active" data-page="dashboard">⌂　Dashboard</button><button class="navlink" data-page="accounts">▦　Accounts <span id="accountCountPill">2</span></button><button class="navlink" data-page="ai-team">▤　Chat grup</button><button class="navlink" data-page="monitor">◉　Monitor</button><button class="navlink" data-page="activity">◷　Activity Log</button></nav>
 <div class="navtitle account-nav-title">MY ACCOUNTS <span id="sidebarCount">2/10</span></div><div id="sidebarAccounts" class="account-nav"></div><button id="addAccount" class="add-account">＋ Tambah akun</button>
 <div class="navtitle">TOOLS</div><nav><button class="navlink" data-page="media">⇩　Media Downloader</button><button class="navlink" data-page="skills">✧　Skills</button><button class="navlink" data-page="settings">⚙　Settings</button></nav>
-<div class="sidefoot"><b>PC DESKTOP · BUILD 0.7</b>Portable workspace · sesi akun lokal terpisah</div></aside>
+<div class="sidefoot"><b>PC DESKTOP · BUILD 0.8</b>Portable workspace · sesi akun lokal terpisah</div></aside>
 <main class="main"><header class="top"><div class="crumb">Workspace　/　<b id="crumb">Dashboard</b></div><div class="topright"><span class="tag">● Desktop workspace</span><button id="themeBtn" class="ghost">☼ / ☾</button></div></header>
 <section class="page active" id="p-dashboard"><div class="welcome"><div><div class="eyebrow">YOUR PERSONAL AI WORKSPACE</div><h1>Welcome back, <span id="welcome">Admin</span> ✨</h1><p>Switch akun langsung dari sidebar, tanpa kembali ke Dashboard.</p></div><div class="clock"><b id="clock">--:--:--</b><small id="date"></small></div></div>
 <div class="dashboard-summary"><div class="summary-chip"><b id="accountTotal">2 / 10</b><small>akun terdaftar</small></div><div class="summary-chip"><b id="openCount">0 / 2</b><small>workspace dibuka</small></div><div class="summary-chip"><b id="totalTokens">Per akun</b><small id="tokenSource">Sisa token ditampilkan per akun</small></div><div class="summary-chip"><b id="verifiedCount">—</b><small>akun dengan data Usage terbaca</small></div></div>
@@ -21,35 +21,31 @@
 <div class="museHost" id="museHost"><div class="placeholder" id="placeholder"><div class="symbol">◈</div><h2>Workspace <span id="placeholderName">Panic</span></h2><p>Halaman Muse akan tampil langsung di dalam AZWA CANVAS. Login dilakukan pada halaman Muse ini, bukan melalui formulir AZWA.</p><button class="btn primary" id="openMuse2">Buka Muse Workspace</button></div></div><div class="workfoot">Sesi akun terpisah disimpan pada perangkat ini. Kunci Windows saat meninggalkan perangkat.</div></section>
 <section class="panel subpanel hidden" id="accountActivity"><h3>Aktivitas akun</h3><div id="accountFeed"></div></section><section class="panel subpanel hidden" id="accountSettings"><h3>Pengaturan akun</h3><label>Nama akun<input id="singleName" maxlength="48"></label><button class="btn primary" id="saveSingle">Simpan perubahan</button></section></section>
 <section class="page" id="p-ai-team">
-<div class="pagehead command-head"><div><div class="eyebrow">AZWA CANVAS · AI TEAM</div><h1>Ruang Komando</h1><p>Kamu memberi arahan. Hanya akun yang kamu sebut yang akan menerima tugas.</p></div><span class="tag">LOCAL TEAM WORKSPACE</span></div>
-<section class="command-composer panel">
-<div class="command-label"><span class="command-icon">✦</span><div><b>Perintah Bos</b><small>Tulis brief dan sebut nomor akun atau jabatan yang harus bekerja.</small></div></div>
-<textarea id="teamBrief" rows="5" maxlength="12000" placeholder="Contoh: Gess, buat konten tentang Ramadan, temanya apa yang membatalkan puasa. Akun ke-6 cari materi, akun ke-5 bantu arahin, akun ke-7 tolong cek sekalian."></textarea>
-<div class="composer-foot"><span id="teamBriefCount">0 / 12000</span><button class="btn primary" id="teamBuildPlan">Susun rencana kerja →</button></div>
-<div class="notice">Aturan tim: akun yang tidak disebut tidak akan bekerja. AZWA akan menampilkan anggota, pembagian tugas, dan tujuan chat sebelum kamu menyetujui pengiriman.</div>
-</section>
-<section class="team-plan panel hidden" id="teamPlan">
-<div class="sectionhead"><div><h2>Rencana kerja</h2><p>Urutan mengikuti ketergantungan pekerjaan. Kamu masih bisa mengeluarkan anggota dari job ini.</p></div><span id="teamSelectedCount" class="tag">0 anggota dipilih</span></div>
-<div id="teamParticipants" class="team-participants"></div>
-<div class="team-plan-list" id="teamTaskList"></div>
-<div class="team-targets">
-<div class="sectionhead"><div><h3>Tujuan Muse</h3><p>Periksa sesi dan percakapan tiap anggota sebelum eksekusi.</p></div><button class="btn" id="teamCheckTargets">Periksa akun & tujuan</button></div>
-<div id="teamDestinations"><p class="muted-small">Belum diperiksa.</p></div>
+<div class="group-chat-shell">
+<header class="group-chat-header">
+  <div class="group-title-row">
+    <div class="group-title-wrap"><h1 id="groupChatTitle">Chat grup</h1><button class="group-rename" id="editGroupName" title="Ubah nama grup" aria-label="Ubah nama grup">✎</button></div>
+    <span class="tag">LOCAL GROUP CHAT</span>
+  </div>
+  <p class="group-subtitle">Satu pertanyaan, semua akun Muse yang sudah login akan ikut menjawab.</p>
+  <div id="groupMembers" class="group-members"></div>
+</header>
+<div id="groupMessages" class="group-messages" role="log" aria-live="polite">
+  <div class="group-empty"><div class="group-empty-icon">✦</div><h2>Mulai diskusi dengan tim</h2><p>Ketik pertanyaan di bawah. AZWA akan mengirimkannya ke semua akun Muse yang sudah login, lalu menampilkan jawaban masing-masing di sini.</p></div>
 </div>
-<div class="team-plan-actions"><span id="teamPlanStatus" class="muted-small">Belum siap dikirim.</span><button class="btn primary" id="teamStart" disabled>Setujui & jalankan tim</button></div>
-</section>
-<section class="team-run panel hidden" id="teamRun">
-<div class="sectionhead"><div><h2>Ruang kerja tim</h2><p id="teamRunStatus">Menunggu pekerjaan dimulai.</p></div><button class="btn" id="teamStop" disabled>Hentikan tahap berikutnya</button></div>
-<div id="teamTimeline" class="team-timeline"></div>
-</section>
-<section class="team-roles panel">
-<div class="sectionhead"><div><h2>Struktur tim</h2><p>Jabatan default untuk setiap nomor akun. Nama akun tetap bisa diubah di Accounts.</p></div><button class="btn" data-goto="accounts">Kelola akun & jabatan</button></div>
-<div id="teamRoleOverview" class="team-role-overview"></div>
-</section>
+<div class="group-composer">
+  <div class="group-composer-tab-row"><span class="group-tab-active">Tanya</span><small>Semua akun terlogin · satu ruang diskusi</small></div>
+  <div class="group-input-row">
+    <textarea id="groupInput" rows="2" maxlength="12000" placeholder="Tulis pertanyaan untuk semua akun…  (Enter untuk kirim, Shift+Enter untuk baris baru)"></textarea>
+    <button class="group-send" id="groupSend" title="Kirim ke semua akun" aria-label="Kirim pesan">➤</button>
+  </div>
+  <div class="group-composer-foot"><span>Enter · kirim &nbsp; Shift+Enter · baris baru</span><span id="groupStatus">Siap berdiskusi</span></div>
+</div>
+</div>
 </section>
 <section class="page" id="p-monitor"><div class="pagehead"><div class="eyebrow">MONITOR</div><h1>Monitor</h1><p>Status workspace lokal.</p></div><section class="panel"><h3>Status akun</h3><div id="monitorRows"></div><div class="notice">“Workspace dibuka” bukan bukti login Muse. Pemeriksaan login akan ditambahkan setelah indikator yang aman dan stabil diuji.</div></section></section>
 <section class="page" id="p-activity"><div class="pagehead"><div class="eyebrow">LOCAL HISTORY</div><h1>Activity Log</h1><p>Riwayat penggunaan lokal AZWA.</p></div><button class="btn" id="clearLog">Hapus riwayat</button><section class="panel"><div id="allActivity"></div></section></section>
 <section class="page" id="p-media"><div class="pagehead"><div class="eyebrow">TOOLS</div><h1>Media Downloader</h1><p>Unduh media Muse yang memang dapat diakses oleh akun.</p></div><section class="panel empty"><div class="symbol">⇩</div><h2>Belum diaktifkan</h2><p>Integrasi unduhan akan dibuat setelah alur resmi Muse dan izin akses media diuji.</p></section></section>
 <section class="page" id="p-skills"><div class="pagehead"><div class="eyebrow">TOOLS</div><h1>Skills</h1><p>Pengelolaan skill untuk akun Muse.</p></div><section class="panel empty"><div class="symbol">✧</div><h2>Belum diintegrasikan</h2><p>Modul Skills akan diadaptasi setelah alur login dan sesi akun stabil.</p></section></section>
 <section class="page" id="p-settings"><div class="pagehead"><div class="eyebrow">PREFERENCES</div><h1>Settings</h1><p>Pengaturan pribadi AZWA CANVAS.</p></div><section class="panel form"><label>Nama sapaan dashboard<input id="ownerInput" maxlength="40"></label><label>Tema<select id="themeSelect"><option value="dark">Dark Mode</option><option value="light">Light Mode</option></select></label><button class="btn primary" id="saveSettings">Simpan pengaturan</button><hr><h3>Pembaruan aplikasi</h3><div class="notice"><b>Update tanpa login Muse ulang.</b><br>Untuk versi portable: tutup AZWA CANVAS, unduh EXE versi terbaru, lalu ganti file EXE lama dengan file baru di folder yang sama. Jangan hapus folder data AZWA CANVAS di AppData, jangan reset data aplikasi, dan jangan ubah nama profil akun. Sesi Muse dan pengaturan disimpan terpisah dari file EXE.</div><p class="update-version">Versi aplikasi: 0.4.0 · Mode update: portable manual</p><hr><h3>Privasi</h3><div class="notice">AZWA tidak menyimpan password, cookie, atau token Muse dalam pengaturan. Setiap akun memakai profil browser lokal terpisah. Data sesi tidak dikirim ke server AZWA.</div></section></section>
-<footer>AZWA CANVAS PC · BUILD 0.7 · Turunan Ruang Muse GPL-3.0 · Tidak berafiliasi dengan Muse.ai</footer></main></div></body></html>
+<footer>AZWA CANVAS PC · BUILD 0.8 · Turunan Ruang Muse GPL-3.0 · Tidak berafiliasi dengan Muse.ai</footer></main></div></body></html>
