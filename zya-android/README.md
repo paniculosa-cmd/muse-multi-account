@@ -1,21 +1,20 @@
 # ZYA — Zone of Your Assistants
 
-Clean-room Android foundation for a multi-account AI workspace.
+Clean-room Android project; no Muse Switcher source or JS bridge is copied.
 
-## Current MVP
-- Android app identity: ZYA.
-- Ten separate Muse WebView account activities.
-- Each account runs in its own Android process and uses a unique WebView data directory suffix (Android 9+).
-- Only the INTERNET permission is declared.
-- No Accessibility service, SMS, contacts, camera, microphone, background receiver, analytics SDK, ad SDK, auto-approval, cookie export, or remote telemetry.
-- JavaScript and DOM storage are enabled only inside the Muse WebView because the Muse website requires browser functionality. File/content access is disabled.
-- No credentials are collected by ZYA itself. Login occurs on the Muse website.
+## Implemented
+- Ten independent Muse WebView sessions in separate Android processes and WebView data directories.
+- AI Team Chat: all selected roles reply in one shared transcript. Roles: Boss, Deputy Boss, Manager, SPV, Team Leader, Copywriter, Designer, Video Editor.
+- User-configured OpenAI-compatible HTTPS chat-completions provider. API key is memory-only and not archived. Provider API billing/key required; ChatGPT Go subscription does not include API credits automatically.
+- Local chat archive, open, delete, and new chat.
+- Manual local token/usage ledger. Live Muse balance intentionally not fabricated: no verified supported API contract is configured.
+- HTTPS-only WebView navigation, mixed content blocked, Safe Browsing, file/content access disabled.
+- Download listener allows only HTTPS URLs on Muse hostnames; it does not export WebView cookies.
+- Minimal permissions: INTERNET and ACCESS_NETWORK_STATE only. No accessibility service, SMS, contacts, camera, microphone, ads, analytics, cookie extraction, or remote code loading.
 
 ## Build
-Run `gradle assembleDebug` with JDK 17 and Android SDK installed, or use GitHub Actions workflow `Build ZYA Android APK`.
+JDK 17, Android SDK 35, Build Tools and Gradle 8.9: `gradle assembleDebug`.
+GitHub Actions workflow: `.github/workflows/zya-android.yml`.
 
-## Security boundaries
-This is a clean-room implementation; it does not copy or embed Muse Switcher source code. The app loads `https://muse.ai/` in isolated WebView profiles. It does not bypass Muse authentication, automate approvals, extract browser cookies, or access other apps' data.
-
-## Not yet implemented
-AI Team Chat/provider integrations, token balance, media downloader, archive, encrypted local preferences, and localization. These require explicit provider/API contracts and security review before enabling.
+## Limits
+The downloader supports regular HTTPS downloads on the allowlisted Muse domains, not blob URLs or cross-domain signed media. AI provider must implement the OpenAI Chat Completions schema. Source requires CI compilation, device testing, and security review before production use.
