@@ -4,6 +4,7 @@
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
         android:label="ZYA"
+        android:icon="@drawable/ic_zya"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity android:name=".Account1Activity" android:exported="false" android:process=":account1" />
         <activity android:name=".Account2Activity" android:exported="false" android:process=":account2" />
