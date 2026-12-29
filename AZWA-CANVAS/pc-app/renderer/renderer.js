@@ -578,7 +578,8 @@ async function restoreGroupRoom(roomId) {
   if (!room || !room.archived) return;
   try {
     state = await window.azwa.archiveGroupChat(roomId, false);
-    showArchivedRooms = false;
+    if (activeGroupChatId === roomId) showArchivedRooms = false;
+    else showArchivedRooms = false;
     addLog('Memulihkan ruang Chat grup: ' + room.title + '.');
     renderGroupChat();
   } catch (error) {
