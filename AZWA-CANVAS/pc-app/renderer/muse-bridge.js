@@ -50,8 +50,10 @@
     '[data-message-item="true"][data-message-role="user"],[data-message-item][data-message-role="user"],[data-message-id][data-message-role="user"],[data-message-author-role=user],[data-message-role=user],[data-role="user"],[data-testid="user-message"],[data-testid*="user-message" i],[data-author="user"],[data-testid="message-user"]';
   const assistantSelector =
     '[data-message-item="true"][data-message-role="assistant"],[data-message-item][data-message-role="assistant"],[data-message-id][data-message-role="assistant"],[data-message-author-role=assistant],[data-message-role=assistant],[data-role="assistant"],[data-testid="assistant-message"],[data-testid*="assistant-message" i],[data-author="assistant"]';
+  const museMessageItemSelector =
+    '[data-message-item="true"],[data-message-item],[data-message-id]';
   const genericMessageSelector =
-    '[data-message-item="true"],[data-message-item],[data-message-id],[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
+    museMessageItemSelector + ',[data-testid*="message" i],[data-message-content],[role="article"],article,.message,.chat-message';
   const museStopSelector =
     '[data-testid="hatch-composer-stop-button"],[data-testid="hatch-chat-typing-indicator"],button[aria-label*="stop" i]';
   const museSendSelector =
@@ -155,6 +157,7 @@
   function anchor(editor) {
     const allUsers = all(document, userSelector);
     const users = allUsers.filter(visible);
+    const items = all(document, museMessageItemSelector);
     const user = users.at(-1);
     return {
       ...context(editor),
@@ -162,17 +165,9 @@
       user,
       oldKey: messageKey(user),
       oldText: messageBodyText(user),
-      ids: new Set(all(document, '[data-message-item="true"],[data-message-id]').map(messageKey).filter(Boolean)),
-      nodes: new Set(all(document, userSelector + "," + genericMessageSelector)),
-      nodeTexts: new Map(all(document, userSelector + "," + genericMessageSelector).map(node => [node, messageBodyText(node)])),
-      messageTextCounts: (() => {
-        const counts = new Map();
-        for (const node of all(document, userSelector + "," + genericMessageSelector)) {
-          const value = messageBodyText(node);
-          if (value) counts.set(value, (counts.get(value) || 0) + 1);
-        }
-        return counts;
-      })(),
+      ids: new Set(items.map(messageKey).filter(Boolean)),
+      nodes: new Set(items),
+      messageItemCount: items.length,
       count: users.length,
     };
   }
@@ -234,64 +229,59 @@
   }
   function matchingUserMessage(a, text) {
     const target = norm(text);
-    const users = all(document, userSelector).filter(node => visible(node) && messageBodyText(node) === target);
-    const accepted = users.filter(node => {
-      if (node.getAttribute("aria-busy") === "true") return false;
-      const key = messageKey(node);
-      // Prefer a new row node or a newly assigned Muse message id. Muse can
-      // change an optimistic id once after accepting the prompt.
-      return !a.nodes?.has(node) || (!!key && !a.ids?.has(key));
-    });
-    if (accepted.length) return accepted.at(-1);
-
-    const currentCount = all(document, userSelector).filter(visible).length;
-    if (currentCount <= a.count) return null;
-    // Fallback for a Muse build which has no message-id and remounts the row.
-    const baseline = a.messageTextCounts?.get(target) || 0;
-    const rows = all(document, userSelector).filter(node =>
-      visible(node) &&
-      node.getAttribute("aria-busy") !== "true" &&
-      messageBodyText(node) === target
+    const items = all(document, museMessageItemSelector);
+    const appended = items.slice(a.messageItemCount || 0);
+    const appendedUsers = appended.filter(node =>
+      userSelector.split(",").some(selector => {
+        try { return node.matches(selector); } catch { return false; }
+      })
     );
-    return rows.length > baseline ? rows.at(-1) : null;
+    const exactAppended = appendedUsers.filter(node =>
+      visible(node) &&
+      messageBodyText(node) === target &&
+      node.getAttribute("aria-busy") !== "true"
+    );
+    if (exactAppended.length) return exactAppended.at(-1);
+
+    // Fallback for Muse builds that recycle the last message node instead of appending a row.
+    const users = all(document, userSelector).filter(node =>
+      visible(node) &&
+      messageBodyText(node) === target &&
+      node.getAttribute("aria-busy") !== "true"
+    );
+    const latest = users.at(-1) || null;
+    if (!latest) return null;
+    const key = messageKey(latest);
+    const nodeIsNew = !a.nodes?.has(latest) || (!!key && !a.ids?.has(key));
+    const userCountIncreased = users.length > (a.messageTextCounts?.get(target) || 0) ||
+      all(document, userSelector).filter(visible).length > a.count;
+    return nodeIsNew || userCountIncreased ? latest : null;
   }
-  function matchingAssistantReplies(user, prompt, baseline) {
+  function matchingAssistantReplies(user, prompt) {
     if (!user) return [];
+    const items = all(document, museMessageItemSelector);
+    const userIndex = items.indexOf(user);
+    if (userIndex < 0) return [];
+    const result = [];
+    for (const node of items.slice(userIndex + 1)) {
+      const role = String(node.getAttribute("data-message-role") ||
+        node.getAttribute("data-message-author-role") ||
+        node.getAttribute("data-role") || "").toLowerCase();
+      if (role === "user") break;
+      if (role === "assistant") result.push(node);
+    }
+    // Fallback when a build places role attributes on a descendant instead of the message row.
+    if (result.length) return result;
     const laterUsers = all(document, userSelector).filter(node =>
       visible(node) && !!(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
     );
     const nextUser = laterUsers[0] || null;
-    const betweenPromptAndNextUser = node => {
+    const assistantRows = all(document, assistantSelector).filter(node => {
       if (!visible(node) || !(user.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       if (nextUser && !(node.compareDocumentPosition(nextUser) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
       return true;
-    };
-    const isNewForTurn = node => {
-      const key = messageKey(node);
-      return !baseline?.nodes?.has(node) || (!!key && !baseline?.ids?.has(key));
-    };
-    const explicit = all(document, assistantSelector).filter(node =>
-      betweenPromptAndNextUser(node) && isNewForTurn(node)
-    );
-    if (explicit.length) return explicit;
-
-    const generic = all(document, genericMessageSelector).filter(node => {
-      if (!betweenPromptAndNextUser(node) || !isNewForTurn(node)) return false;
-      const value = messageBodyText(node);
-      if (!value || value === norm(prompt)) return false;
-      const role = [
-        node.getAttribute("data-message-author-role"),
-        node.getAttribute("data-message-role"),
-        node.getAttribute("data-role"),
-        node.getAttribute("data-author"),
-        node.getAttribute("aria-label")
-      ].join(" ").toLowerCase();
-      if (/user|human|anda|you/.test(role)) return false;
-      return true;
     });
-    // Prefer outer message cards rather than nested prose/markdown containers,
-    // which would duplicate text if both match the generic fallback.
-    return generic.filter(node => !generic.some(other => other !== node && other.contains?.(node)));
+    return assistantRows;
   }
   function assistantMessageText(node) {
     if (!node) return "";
@@ -1139,7 +1129,14 @@
         files: !!(editor && scope(editor).querySelector("input[type=file]")),
         messageCount: all(document, '[data-message-item="true"],[data-message-id]').filter(visible).length,
         userMessageCount: all(document, userSelector).filter(visible).length,
+        assistantMessageCount: all(document, assistantSelector).filter(visible).length,
         latestUserLength: messageBodyText(last(userSelector)).length,
+        latestAssistantLength: assistantMessageText(last(assistantSelector)).length,
+        messageRoles: all(document, museMessageItemSelector).slice(-20).map(node => ({
+          role: node.getAttribute("data-message-role") || node.getAttribute("data-message-author-role") || "",
+          id: messageKey(node),
+          chars: messageBodyText(node).length
+        })),
         candidateCount: candidates.length,
         candidates
       };
@@ -1152,7 +1149,7 @@
       }
       const user = matchingUserMessage(job, job.text) || last(userSelector);
       if (!user) return { state: "waiting", response: "" };
-      const replies = matchingAssistantReplies(user, job.text, job);
+      const replies = matchingAssistantReplies(user, job.text);
       const response = replies.map(assistantMessageText).filter(Boolean).join("\n\n").slice(0, 16000);
       const latestReply = replies.at(-1) || null;
       const streamingSkeleton = !!(latestReply && all(latestReply, '[data-slot="skeleton"]').some(visible));
