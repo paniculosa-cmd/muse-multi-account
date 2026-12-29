@@ -347,7 +347,13 @@ async function inspectGroupAccount(account, runId) {
       : 'Kolom chat Muse belum siap (' + String(result) + ').';
     throw new Error(reason);
   }
-  throw new Error('Kolom chat Muse tidak ditemukan. Buka akun dan pastikan halaman chat siap.');
+  const diagnosis = await callTeamMuse(account.id, view, { op: 'diagnose' });
+  const candidates = Array.isArray(diagnosis?.candidates) ? diagnosis.candidates : [];
+  const details = candidates.map(item => [item.tag, item.role, item.placeholder, item.aria, item.testid]
+    .filter(Boolean).join('/')).filter(Boolean).join(', ');
+  throw new Error('Kolom chat Muse belum dikenali. Ditemukan ' + candidates.length +
+    ' kolom teks yang terlihat' + (details ? ': ' + details : '') +
+    '. Pastikan akun berada di tab Chat utama Muse, bukan Feed, Ideas, Settings, atau jendela login.');
 }
 function groupEvent(jobId, data) {
   if (win && !win.isDestroyed()) win.webContents.send('group-chat:event', { jobId, ...data });
