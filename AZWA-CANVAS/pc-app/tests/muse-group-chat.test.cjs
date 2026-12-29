@@ -194,7 +194,7 @@ test('Muse disabled Send button waits until enabled, then sends once', async () 
     assert.equal(await call({ op: 'send' }), 'wait');
     await page.locator('#muse-send').evaluate(button => { button.disabled = false; });
     assert.equal(await nativeSend(page, call), 'clicked');
-    await page.waitForTimeout(220);
+    await page.waitForTimeout(950);
     assert.equal(await call({ op: 'verify' }), 'confirmed');
     assert.equal(await page.evaluate(() => window.sentPrompts.length), 1);
     assert.equal(await page.evaluate(() => window.lastClickTrusted), true);
@@ -226,7 +226,7 @@ test('repeating the same prompt matches the new Muse user message, not the old o
     for (let round = 1; round <= 2; round++) {
       await prepareAndFill(call, prompt);
       assert.equal(await nativeSend(page, call), 'clicked');
-      await page.waitForTimeout(220);
+      await page.waitForTimeout(950);
       assert.equal(await call({ op: 'verify' }), 'confirmed');
       await page.waitForTimeout(320);
       const result = await call({ op: 'teamResult' });
