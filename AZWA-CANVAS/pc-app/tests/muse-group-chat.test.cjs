@@ -11,6 +11,10 @@ const bridgeSource = fs.readFileSync(
   path.join(__dirname, '../renderer/muse-bridge.js'),
   'utf8',
 );
+const mainProcessSource = fs.readFileSync(
+  path.join(__dirname, '../main.cjs'),
+  'utf8',
+);
 
 let browser;
 
@@ -312,5 +316,22 @@ test('repeating the same prompt matches the new Muse user message, not the old o
     assert.equal(await page.evaluate(() => window.lastClickTrusted), true);
   } finally {
     await page.close();
+  }
+});
+
+test('main process shares one roomProvisionJobs queue across account and group IPC handlers', () => {
+  const declarations = mainProcessSource.match(/const\\s+roomProvisionJobs\\s*=\\s*new Map\\(\\);/g) || [];
+  assert.equal(declarations.length, 1, 'one module-scoped room provisioning queue must exist');
+  const declarationAt = mainProcessSource.indexOf(declarations[0]);
+  for (const marker of [
+    "ipcMain.handle('group-chat:create'",
+    "ipcMain.handle('group-chat:activate'",
+    "ipcMain.handle('group-chat:send'",
+    "ipcMain.handle('muse:open-account'",
+    "ipcMain.handle('muse:hide'"
+  ]) {
+    const handlerAt = mainProcessSource.indexOf(marker);
+    assert.ok(handlerAt > declarationAt, marker + ' must share the declared queue');
+    assert.ok(handlerAt >= 0, marker + ' must exist');
   }
 });
