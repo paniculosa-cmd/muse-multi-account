@@ -190,6 +190,18 @@ async function nativeSend(page, call) {
   return call({ op: 'markSent' });
 }
 
+test('new group rooms receive an automatic topic title from the first prompt', () => {
+  assert.match(mainProcessSource, /function groupTopicTitle\\(prompt\\)/);
+  assert.match(mainProcessSource, /return 'Keamanan Daging Sisa'/);
+  assert.match(mainProcessSource, /kind: 'room-title-updated'/);
+  assert.match(rendererSource, /event.kind === 'room-title-updated'/);
+});
+
+test('manual group room titles are not overwritten by automatic topic naming', () => {
+  assert.match(rendererSource, /room.titleMode = 'manual'/);
+  assert.match(mainProcessSource, /titleRoom.titleMode !== 'manual'/);
+});
+
 test('Muse replies are mirrored even when the user message role marker is absent', async () => {
   const { page, call } = await openMuseFixture({ missingUserRole: true });
   try {
