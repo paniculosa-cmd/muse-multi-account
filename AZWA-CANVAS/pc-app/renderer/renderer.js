@@ -639,6 +639,17 @@ function handleGroupRoomEvent(event) {
         text: (event.displayName || 'Akun Muse') + ' belum dibuatkan chat baru: ' + (event.reason || 'workspace belum siap.')
       });
     }
+  } else if (event.kind === 'room-title-updated') {
+    const room = state.groupChats?.find(item => item.id === roomId);
+    if (room) {
+      room.title = event.title || room.title;
+      room.titleMode = event.titleMode || 'auto';
+      if (roomId === activeGroupChatId) {
+        $('groupChatTitle').textContent = room.title;
+        $('crumb').textContent = pageLabel('ai-team');
+      }
+      renderGroupTabs();
+    }
   } else if (event.kind === 'provision-completed') {
     roomProvisionStatus.set(roomId, { running: false, total: state.accounts.length, done: state.accounts.length });
     window.azwa.getSettings().then(settings => {
@@ -827,6 +838,7 @@ $('editGroupName').onclick = async () => {
   const value = prompt('Nama ruang diskusi:', room.title || 'Chat grup');
   if (value === null) return;
   room.title = value.trim().slice(0, 60) || 'Chat grup';
+  room.titleMode = 'manual';
   state.groupName = room.title;
   await saveState();
   renderGroupChat();
