@@ -350,6 +350,20 @@ function resolveGroupDisplayName(account, email) {
 function groupRoomById(id, settings = readSettings()) {
   return settings.groupChats.find(room => room.id === id) || null;
 }
+function groupTopicTitle(prompt) {
+  const value = String(prompt || '').replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').trim();
+  const lower = value.toLowerCase();
+  if (/daging|ayam|ikan|sapi|masak|makanan|makan|kulkas|suhu|layak dimakan/.test(lower) && /sisa|kulkas|suhu|semalam|kemarin|jam|layak|basi|masak/.test(lower)) return 'Keamanan Daging Sisa';
+  if (/jadwal|agenda|meeting|rapat|kamis|jumat|senin|selasa|rabu|sabtu|minggu/.test(lower)) return 'Jadwal dan Agenda';
+  if (/anak|bayi|balita|sekolah|parenting/.test(lower)) return 'Kesehatan dan Perawatan Anak';
+  if (/hamil|kehamilan|bumil|janin/.test(lower)) return 'Konsultasi Kehamilan';
+  if (/video|konten|youtube|tiktok|reels|caption|thumbnail/.test(lower)) return 'Ide dan Produksi Konten';
+  if (/aplikasi|program|kode|coding|bug|error|software|exe/.test(lower)) return 'Pengembangan Aplikasi';
+  if (/harga|budget|biaya|murah|mahal|beli|belanja/.test(lower)) return 'Perbandingan Harga dan Budget';
+  const words = value.replace(/[^a-zA-Z0-9\s-]/g, ' ').split(/\s+/).filter(word => word.length > 2 && !/^(yang|dan|atau|untuk|dengan|pada|dari|apakah|bagaimana|tolong|saya|aku|ini|itu|the|and|for|what|how)$/i.test(word));
+  if (!words.length) return 'Diskusi Baru';
+  return words.slice(0, 5).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ').slice(0, 54);
+}
 function validMuseUrl(value) {
   try {
     const url = new URL(value);
@@ -822,6 +836,14 @@ async function runGroupChatJob(job) {
       }
       await provisioning;
     }
+    const titleSettings = readSettings();
+    const titleRoom = groupRoomById(job.groupChatId, titleSettings);
+    if (titleRoom && titleRoom.titleMode !== 'manual' && (!titleRoom.title || /^chat baru [0-9]+$/i.test(titleRoom.title) || /^chat grup$/i.test(titleRoom.title))) {
+      titleRoom.title = groupTopicTitle(job.prompt);
+      titleRoom.titleMode = 'auto';
+      saveSettings(titleSettings);
+      roomEvent(job.groupChatId, { kind: 'room-title-updated', title: titleRoom.title, titleMode: 'auto' });
+    }
     const accounts = readSettings().accounts;
     groupEvent(job.id, { kind: 'job-started', total: accounts.length, prompt: job.prompt });
     const checked = await Promise.all(accounts.map(async account => {
@@ -1023,6 +1045,7 @@ ipcMain.handle('group-chat:create', async event => {
     createdAt: Date.now(),
     fresh: true,
     threadMode: 'isolated',
+    titleMode: 'auto',
     threads: {}
   };
   settings.groupChats.unshift(room);
