@@ -191,7 +191,7 @@ async function nativeSend(page, call) {
 }
 
 test('new group rooms receive an automatic topic title from the first prompt', () => {
-  assert.match(mainProcessSource, /function groupTopicTitle\\(prompt\\)/);
+  assert.match(mainProcessSource, /function groupTopicTitle\(prompt\)/);
   assert.match(mainProcessSource, /return 'Keamanan Daging Sisa'/);
   assert.match(mainProcessSource, /kind: 'room-title-updated'/);
   assert.match(rendererSource, /event.kind === 'room-title-updated'/);
